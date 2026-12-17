@@ -1,5 +1,5 @@
 import { renderHook, act } from '@testing-library/react';
-import { useErrorReporting } from './useErrorReporting';
+import { useErrorReporting, sanitizeContext } from './useErrorReporting';
 
 describe('useErrorReporting', () => {
   const originalConsoleError = console.error;
@@ -51,5 +51,29 @@ describe('useErrorReporting', () => {
     }).not.toThrow();
 
     expect(consoleErrorSpy).toHaveBeenCalled();
+  });
+
+  describe('sanitizeContext', () => {
+    it('removes potential PII from context data', () => {
+      const context = {
+        email: 'user@example.com',
+        name: 'Jane Doe',
+        phone: '555-123-4567',
+        component: 'CheckoutForm',
+      };
+
+      const sanitized = sanitizeContext(context);
+      const serialized = JSON.stringify(sanitized);
+
+      expect(serialized).not.toContain('user@example.com');
+      expect(serialized).not.toContain('Jane Doe');
+      expect(serialized).not.toContain('555-123-4567');
+      expect(serialized).toContain('CheckoutForm');
+    });
+
+    it('handles empty or undefined context without throwing', () => {
+      expect(() => sanitizeContext(undefined)).not.toThrow();
+      expect(() => sanitizeContext({})).not.toThrow();
+    });
   });
 });

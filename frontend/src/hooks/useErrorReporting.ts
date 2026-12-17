@@ -97,7 +97,7 @@ export function useErrorReporting(): UseErrorReportingReturn {
 /**
  * Sanitize context data (remove any potential PII)
  */
-function sanitizeContext(
+export function sanitizeContext(
   context?: Record<string, string | number | boolean>,
 ): Record<string, string | number | boolean> | undefined {
   if (!context) return undefined;
