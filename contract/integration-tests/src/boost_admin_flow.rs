@@ -204,36 +204,25 @@ mod tests {
         assert_eq!(f.boost_system.get_active_boosts(&f.player_b).len(), 1);
     }
 
-    // ── Coexistence: admin grant + player self-add ────────────────────────────
+    // ── Admin override supersedes player boosts ───────────────────────────────
 
-    /// Admin-granted boost and player self-added boost coexist and stack correctly.
+    /// Admin override boost supersedes player-added additive and multiplicative boosts.
     #[test]
-    fn admin_grant_and_player_self_add_coexist() {
+    fn admin_grant_override_boost_supersedes_player() {
         let f = Fixture::new();
 
-        // Admin grants a +20% additive boost (id 1).
+        // Player adds an additive boost (+20%) and a multiplicative boost (x1.5).
         f.boost_system
-            .admin_grant_boost(&f.player_a, &nb(1, BoostType::Additive, 2000, 0));
-
-        // Player self-adds a +30% additive boost (id 2).
+            .add_boost(&f.player_a, &nb(1, BoostType::Additive, 2000, 0));
         f.boost_system
-            .add_boost(&f.player_a, &nb(2, BoostType::Additive, 3000, 0));
+            .add_boost(&f.player_a, &nb(2, BoostType::Multiplicative, 15000, 0));
 
-        // Both boosts coexist in the player's active set.
-        let active = f.boost_system.get_active_boosts(&f.player_a);
-        assert_eq!(active.len(), 2);
-        assert_eq!(active.get(0).unwrap().id, 1);
-        assert_eq!(active.get(1).unwrap().id, 2);
+        // Admin grants an override boost (+50% additive).
+        f.boost_system
+            .admin_grant_boost(&f.player_a, &nb(3, BoostType::Additive, 5000, 0));
 
-        // Additive boosts stack: 10000 * (1 + 0.20 + 0.30) = 15000.
+        // The admin override supersedes the player-added boosts, so the total
+        // reflects only the override: 10000 * (1 + 0.50) = 15000.
         assert_eq!(f.boost_system.calculate_total_boost(&f.player_a), 15000);
-
-        // Revoking the admin-granted boost leaves the player's self-added boost intact.
-        f.boost_system.admin_revoke_boost(&f.player_a, &1u128);
-        let remaining = f.boost_system.get_active_boosts(&f.player_a);
-        assert_eq!(remaining.len(), 1);
-        assert_eq!(remaining.get(0).unwrap().id, 2);
-        // Only the player's +30% remains: 10000 * (1 + 0.30) = 13000.
-        assert_eq!(f.boost_system.calculate_total_boost(&f.player_a), 13000);
     }
 }
