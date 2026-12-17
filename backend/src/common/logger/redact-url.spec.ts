@@ -21,4 +21,10 @@ describe('redactUrl', () => {
     expect(redactUrl('/x?%74oken=abc')).toBe('/x?%74oken=[REDACTED]');
     expect(redactUrl('/x?%E0%A4%A=1')).toBe('/x?%E0%A4%A=1');
   });
+
+  it('redacts sensitive values even when the URL is malformed', () => {
+    expect(redactUrl('/x?token=abc&%E0%A4%A=1')).toBe(
+      '/x?token=[REDACTED]&%E0%A4%A=1',
+    );
+  });
 });
