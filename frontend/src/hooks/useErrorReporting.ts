@@ -129,7 +129,7 @@ export function sanitizeContext(
 /**
  * Sanitize URL (remove query params that might contain PII)
  */
-function sanitizeUrl(url: string): string {
+export function sanitizeUrl(url: string): string {
   try {
     const urlObj = new URL(url);
     // Keep only pathname, remove query params and hash
