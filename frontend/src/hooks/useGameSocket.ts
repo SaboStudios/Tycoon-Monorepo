@@ -79,7 +79,7 @@ export interface GameSocketApi {
 const MAX_BACKOFF_MS = 15_000;
 const BASE_BACKOFF_MS = 500;
 
-function resolveUrl(explicit?: string): string {
+export function resolveUrl(explicit?: string): string {
   if (explicit) return explicit;
   const env = process.env.NEXT_PUBLIC_GAME_WS_URL;
   if (env) return env;
@@ -250,48 +250,43 @@ export function useGameSocket(options: GameSocketOptions): GameSocketApi {
   }, [connect, clearTimer]);
 
   const resumeTurn = useCallback(() => {
-    if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) {
-      // Already connected: request a fresh snapshot/replay without duplicating actions.
-      socketRef.current.send(
-        JSON.stringify({ type: "resume", gameId, sinceSeq: lastSeqRef.current }),
+    // Reconnect + request snapshot/replay. Safe to call repeatedly: if a socket
+    // is already open we simply re-send the resume join, otherwise we reconnect.
+    const existing = socketRef.current;
+    if (existing && existing.readyState === WebSocket.OPEN) {
+      existing.send(
+        JSON.stringify({
+          type: "join",
+          gameId,
+          role,
+          resume: true,
+          sinceSeq: lastSeqRef.current,
+        }),
       );
       return;
     }
-    attemptRef.current = 0;
     connect(true);
-  }, [connect, gameId]);
+  }, [connect, gameId, role]);
 
   const sendIntent = useCallback(
-    (type: string, payload: Record<string, unknown> = {}) => {
+    (type: string, payload?: Record<string, unknown>): boolean => {
       const socket = socketRef.current;
-      if (!socket || socket.readyState !== WebSocket.OPEN) {
-        setLastError({ code: "SERVER_UNAVAILABLE", message: "Not connected" });
-        return false;
-      }
+      if (!socket || socket.readyState !== WebSocket.OPEN) return false;
       const idempotencyKey = newIdempotencyKey();
       pendingRef.current.set(idempotencyKey, type);
-      socket.send(
-        JSON.stringify({
-          type: "intent",
-          action: type,
-          gameId,
-          role,
-          idempotencyKey,
-          payload,
-        }),
-      );
+      socket.send(JSON.stringify({ type, payload, idempotencyKey }));
       return true;
     },
-    [gameId, role],
+    [],
   );
+
+  const canResume = connectionState === "reconnecting" || connectionState === "failed";
 
   return {
     connectionState,
     lastError,
-    canResume: connectionState === "reconnecting" || connectionState === "failed",
+    canResume,
     resumeTurn,
     sendIntent,
   };
 }
-
-export default useGameSocket;
