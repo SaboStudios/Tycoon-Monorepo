@@ -3,7 +3,7 @@ import {
   HttpException,
   NotFoundException,
 } from '@nestjs/common';
-import { HttpExceptionFilter } from './http-exception.filter';
+import { HttpExceptionFilter, sanitize } from './http-exception.filter';
 import { LoggerService } from '../logger/logger.service';
 
 describe('HttpExceptionFilter', () => {
@@ -82,5 +82,34 @@ describe('HttpExceptionFilter', () => {
     const [errorMessage] = logger.error.mock.calls[logger.error.mock.calls.length - 1];
     expect(errorMessage).not.toContain('secret');
     expect(errorMessage).not.toContain('user@example.com');
+  });
+
+  describe('sanitize', () => {
+    it('removes keys whose values must never appear in error payloads', () => {
+      const payload = {
+        message: 'bad request',
+        password: 'hunter2',
+        token: 'secret-token',
+        authorization: 'Bearer abc',
+        nested: { email: 'user@example.com', ok: true },
+      };
+
+      const result = sanitize(payload);
+      const serialized = JSON.stringify(result);
+
+      expect(serialized).not.toContain('hunter2');
+      expect(serialized).not.toContain('secret-token');
+      expect(serialized).not.toContain('Bearer abc');
+      expect(serialized).not.toContain('user@example.com');
+      expect(result).toMatchObject({ message: 'bad request' });
+    });
+
+    it('fails when a sensitive key is left in the payload', () => {
+      const payload = { message: 'ok', password: 'hunter2' };
+      const result = sanitize(payload);
+
+      expect(result).not.toHaveProperty('password');
+      expect(JSON.stringify(result)).not.toContain('hunter2');
+    });
   });
 });

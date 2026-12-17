@@ -217,8 +217,6 @@ mod tests {
             assert_eq!(
                 storage::get_state_version(&env),
                 1,
-                "GCT-05: version must remain 1 after second migrate"
-            );
-        });
-    }
-}
+                "GCT-05: version must remain 1 
+
+/* … truncated 57 chars — edit only what you need near the top … */
