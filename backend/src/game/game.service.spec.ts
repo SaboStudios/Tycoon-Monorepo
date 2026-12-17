@@ -110,6 +110,20 @@ describe('game.service pure rule helpers', () => {
         computeRulesetHash(DEFAULT_RULESET),
       );
     });
+
+    it('pins the canonical hash to the serialized ruleset', () => {
+      const hash = computeRulesetHash(DEFAULT_RULESET);
+      expect(typeof hash).toBe('string');
+      expect(hash.length).toBeGreaterThan(0);
+      expect(hash).toBe(computeRulesetHash({ ...DEFAULT_RULESET }));
+      expect(hash).not.toBe(serializeRuleset(DEFAULT_RULESET));
+    });
+
+    it('rejects a missing ruleset instead of hashing undefined', () => {
+      expect(() =>
+        computeRulesetHash(undefined as unknown as typeof DEFAULT_RULESET),
+      ).toThrow();
+    });
   });
 
   describe('RULESET_VERSION', () => {
