@@ -310,40 +310,32 @@ function sendToClient(client, message, transferrables = []) {
  */
 function respondWithMock(response) {
   // Setting response status code to 0 is a no-op.
-  // However, when responding with a "Response.error()", the produced Response
-  // instance will have status code set to 0. Since it's not possible to create
-  // a Response instance with status code 0, handle that use-case separately.
+  // However, when responding with a "Response.error()", its status
+  // code will be 0. Since the original response status code is 0,
+  // we need to set the status code to 200 to avoid the no-op.
   if (response.status === 0) {
-    return Response.error()
+    response = new Response(response.body, response)
+    response.status = 200
   }
 
-  const mockedResponse = new Response(response.body, response)
-
-  Reflect.defineProperty(mockedResponse, IS_MOCKED_RESPONSE, {
-    value: true,
-    enumerable: true,
-  })
-
-  return mockedResponse
+  return response
 }
 
 /**
- * @param {Request} request
+ * @param {Client} client
+ * @param {any} message
+ * @param {Array<Transferable>} transferrables
+ * @returns {Promise<any>}
  */
-async function serializeRequest(request) {
+function serializeRequest(request) {
   return {
     url: request.url,
-    mode: request.mode,
     method: request.method,
     headers: Object.fromEntries(request.headers.entries()),
-    cache: request.cache,
-    credentials: request.credentials,
-    destination: request.destination,
-    integrity: request.integrity,
-    redirect: request.redirect,
-    referrer: request.referrer,
-    referrerPolicy: request.referrerPolicy,
-    body: await request.arrayBuffer(),
-    keepalive: request.keepalive,
+    body: request.body,
   }
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { resolveMainClient, activeClientIds }
 }
