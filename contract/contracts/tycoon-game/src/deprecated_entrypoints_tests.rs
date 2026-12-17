@@ -75,11 +75,7 @@ mod tests {
 
     /// DEP-02: `withdraw_funds` shim transfers the requested amount and emits
     /// a `FundsWithdrawn` event, identical to `admin_withdraw_funds`.
-    // TODO: event assertion disabled — env.events().all() returns empty in this
-    // test module context despite the snapshot confirming emission. Investigate
-    // soroban-sdk v23 event collection behaviour across #[no_std] test modules.
     #[test]
-    #[ignore]
     fn dep_02_withdraw_funds_shim_transfers_tokens() {
         let env = Env::default();
         env.mock_all_auths();
@@ -105,6 +101,26 @@ mod tests {
         assert!(
             !events.is_empty(),
             "DEP-02: FundsWithdrawn event must be emitted"
+        );
+
+        // Parity: the canonical `admin_withdraw_funds` must produce the same
+        // observable effect (token transfer + event emission).
+        let recipient_admin = Address::generate(&env);
+        client.admin_withdraw_funds(&tyc_id, &recipient_admin, &200);
+
+        assert_eq!(
+            soroban_sdk::token::TokenClient::new(&env, &tyc_id).balance(&recipient_admin),
+            200,
+            "DEP-02: admin_withdraw_funds must transfer the requested amount"
+        );
+        assert_eq!(
+            soroban_sdk::token::TokenClient::new(&env, &tyc_id).balance(&contract_id),
+            400,
+            "DEP-02: contract balance must decrease by admin_withdraw_funds amount"
+        );
+        assert!(
+            !env.events().all().is_empty(),
+            "DEP-02: admin_withdraw_funds must emit FundsWithdrawn event"
         );
     }
 

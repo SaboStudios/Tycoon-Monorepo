@@ -66,6 +66,28 @@ describe('NotificationsController', () => {
     expect(controller).toBeDefined();
   });
 
+  describe('extractUserId', () => {
+    it('should extract the custom id claim from the JWT payload', () => {
+      const req = { user: { id: 'custom-id' } } as unknown as Request;
+
+      expect(controller.extractUserId(req)).toBe('custom-id');
+    });
+
+    it('should extract the standard sub claim from the JWT payload', () => {
+      const req = { user: { sub: 'standard-sub' } } as unknown as Request;
+
+      expect(controller.extractUserId(req)).toBe('standard-sub');
+    });
+
+    it('should prefer id over sub when both are present', () => {
+      const req = {
+        user: { id: 'custom-id', sub: 'standard-sub' },
+      } as unknown as Request;
+
+      expect(controller.extractUserId(req)).toBe('custom-id');
+    });
+  });
+
   describe('getNotifications', () => {
     const query: GetNotificationsQueryDto = { page: 1, limit: 20 };
 
