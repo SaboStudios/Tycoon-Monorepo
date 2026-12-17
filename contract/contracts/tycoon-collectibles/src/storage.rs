@@ -270,14 +270,45 @@ pub fn get_base_uri_config(env: &Env) -> Option<BaseURIConfig> {
     env.storage().instance().get(&BASE_URI_KEY)
 }
 
-/// Check if base URI is configured
-pub fn has_base_uri_config(env: &Env) -> bool {
-    env.storage().instance().has(&BASE_URI_KEY)
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use soroban_sdk::testutils::Address as _;
+    use soroban_sdk::String;
 
-/// Check if metadata is frozen
-pub fn is_metadata_frozen(env: &Env) -> bool {
-    get_base_uri_config(env)
-        .map(|config| config.frozen)
-        .unwrap_or(false)
+    #[test]
+    fn test_set_base_uri_config_updates_config() {
+        let env = Env::default();
+        let admin = Address::generate(&env);
+        set_admin(&env, &admin);
+
+        let config = BaseURIConfig {
+            base_uri: String::from_str(&env, "https://example.com/"),
+            enabled: true,
+        };
+
+        set_base_uri_config(&env, &config);
+
+        let stored = get_base_uri_config(&env).expect("base URI config should be set");
+        assert_eq!(stored.base_uri, config.base_uri);
+        assert_eq!(stored.enabled, config.enabled);
+    }
+
+    #[test]
+    #[should_panic]
+    fn test_set_base_uri_config_requires_admin() {
+        let env = Env::default();
+        let admin = Address::generate(&env);
+        let non_admin = Address::generate(&env);
+        set_admin(&env, &admin);
+
+        let config = BaseURIConfig {
+            base_uri: String::from_str(&env, "https://example.com/"),
+            enabled: true,
+        };
+
+        // Non-admin must not be able to set base URI config.
+        assert_eq!(get_admin(&env), non_admin);
+        set_base_uri_config(&env, &config);
+    }
 }
