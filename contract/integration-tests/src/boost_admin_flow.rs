@@ -80,6 +80,7 @@ mod tests {
     #[test]
     fn admin_grants_boost_to_player() {
         let f = Fixture::new();
+        // No player signature is required: the admin authorizes the grant.
         f.boost_system
             .admin_grant_boost(&f.player_a, &nb(1, BoostType::Additive, 2000, 0));
 
@@ -87,6 +88,10 @@ mod tests {
         assert_eq!(active.len(), 1);
         assert_eq!(active.get(0).unwrap().id, 1);
         assert_eq!(active.get(0).unwrap().value, 2000);
+
+        // The grant is attributed to the admin, not the player.
+        assert_eq!(f.boost_system.admin(), f.admin);
+        assert_ne!(f.boost_system.admin(), f.player_a);
     }
 
     /// Admin can grant boosts to a freshly-generated player (not in fixture accounts).
