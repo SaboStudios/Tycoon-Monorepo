@@ -21,6 +21,19 @@ fn setup() -> (Env, TycoonCollectiblesClient<'static>, soroban_sdk::Address) {
 }
 
 #[test]
+fn test_setup_registers_and_initializes_with_mocked_auth() {
+    let (env, client, id) = setup();
+    // Returned client must point at the returned contract id.
+    assert_eq!(client.address, id);
+    // Contract is registered and initialized: an admin-only entrypoint
+    // succeeds while auth is mocked, and fails once auth mocks are cleared.
+    assert!(client.try_set_pause(&true).is_ok());
+    env.mock_auths(&[]);
+    let c = TycoonCollectiblesClient::new(&env, &id);
+    assert!(c.try_set_pause(&false).is_err());
+}
+
+#[test]
 fn test_migrate_rejects_without_auth() {
     let (env, _, id) = setup();
     env.mock_auths(&[]);
