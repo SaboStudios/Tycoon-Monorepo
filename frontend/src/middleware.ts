@@ -4,7 +4,7 @@ import type { NextRequest } from "next/server";
 /**
  * Generate a cryptographically secure nonce for CSP (Edge-compatible)
  */
-function generateNonce(): string {
+export function generateNonce(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   let binary = "";

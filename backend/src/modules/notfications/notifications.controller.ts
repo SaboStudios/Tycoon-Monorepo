@@ -33,7 +33,7 @@ import { NotificationCountDto } from './dto/notification-count.dto';
  * Helper to extract the authenticated user's ID from the JWT payload.
  * Handles both `id` (custom) and `sub` (standard JWT claim) formats.
  */
-function extractUserId(req: Request): string {
+export function extractUserId(req: Request): string {
   const user = req.user as JwtPayload | undefined;
   const id = user?.id?.toString() ?? user?.sub?.toString();
   if (!id) throw new Error('User ID not found in JWT payload');
