@@ -28,6 +28,71 @@ describe('buildIdempotencyKey', () => {
   });
 });
 
+// #2321: "Same SKU + quantity => same key, so retries/reconnects reuse it; a
+// different payload yields a different key."
+describe('buildIdempotencyKey documented contract', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('returns a different key for a different SKU with the same quantity', () => {
+    const a = buildIdempotencyKey({ sku: 'skin-1', quantity: 2 });
+    const b = buildIdempotencyKey({ sku: 'skin-2', quantity: 2 });
+    expect(a).not.toBe(b);
+  });
+
+  it('depends only on the payload values, not object identity or key order', () => {
+    const a = buildIdempotencyKey({ sku: 'dice-gold', quantity: 1 });
+    const b = buildIdempotencyKey(JSON.parse('{"quantity":1,"sku":"dice-gold"}'));
+    expect(a).toBe(b);
+  });
+
+  it('gives every distinct payload in a set its own key', () => {
+    const payloads = [
+      { sku: 'skin-1', quantity: 1 },
+      { sku: 'skin-1', quantity: 10 },
+      { sku: 'skin-10', quantity: 1 },
+      { sku: 'skin-2', quantity: 1 },
+    ];
+    const keys = payloads.map(buildIdempotencyKey);
+    expect(new Set(keys).size).toBe(payloads.length);
+  });
+
+  it('does not read the clock or randomness', () => {
+    const random = vi.spyOn(Math, 'random');
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2024-01-01T00:00:00Z'));
+    const before = buildIdempotencyKey({ sku: 'skin-1', quantity: 2 });
+    vi.setSystemTime(new Date('2030-06-15T12:00:00Z'));
+    const after = buildIdempotencyKey({ sku: 'skin-1', quantity: 2 });
+    expect(after).toBe(before);
+    expect(random).not.toHaveBeenCalled();
+  });
+
+  it('is reused by the hook when a failed purchase is retried', async () => {
+    global.fetch = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Network request failed'))
+      .mockReturnValueOnce(ok({ message: 'Server error' }, 500))
+      .mockReturnValueOnce(ok({ orderId: 'o1' }));
+    const { result } = renderHook(() => useShopPurchase());
+    const outcomes: string[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        const outcome = await result.current.purchase({ sku: 'skin-1', quantity: 2 });
+        outcomes.push(outcome.status);
+      });
+    }
+    const keys = (fetch as ReturnType<typeof vi.fn>).mock.calls.map(
+      ([, init]: [string, RequestInit]) =>
+        (init.headers as Record<string, string>)['Idempotency-Key'],
+    );
+    expect(outcomes).toEqual(['error', 'error', 'success']);
+    expect(keys).toEqual(Array(3).fill(buildIdempotencyKey({ sku: 'skin-1', quantity: 2 })));
+  });
+});
+
 describe('useShopPurchase', () => {
   beforeEach(() => {
     global.fetch = vi.fn();
