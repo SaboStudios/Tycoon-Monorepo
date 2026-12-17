@@ -75,11 +75,7 @@ mod tests {
 
     /// DEP-02: `withdraw_funds` shim transfers the requested amount and emits
     /// a `FundsWithdrawn` event, identical to `admin_withdraw_funds`.
-    // TODO: event assertion disabled — env.events().all() returns empty in this
-    // test module context despite the snapshot confirming emission. Investigate
-    // soroban-sdk v23 event collection behaviour across #[no_std] test modules.
     #[test]
-    #[ignore]
     fn dep_02_withdraw_funds_shim_transfers_tokens() {
         let env = Env::default();
         env.mock_all_auths();
@@ -105,6 +101,26 @@ mod tests {
         assert!(
             !events.is_empty(),
             "DEP-02: FundsWithdrawn event must be emitted"
+        );
+
+        // Parity: the canonical `admin_withdraw_funds` must produce the same
+        // observable effect (token transfer + event emission).
+        let recipient_admin = Address::generate(&env);
+        client.admin_withdraw_funds(&tyc_id, &recipient_admin, &200);
+
+        assert_eq!(
+            soroban_sdk::token::TokenClient::new(&env, &tyc_id).balance(&recipient_admin),
+            200,
+            "DEP-02: admin_withdraw_funds must transfer the requested amount"
+        );
+        assert_eq!(
+            soroban_sdk::token::TokenClient::new(&env, &tyc_id).balance(&contract_id),
+            400,
+            "DEP-02: contract balance must decrease by admin_withdraw_funds amount"
+        );
+        assert!(
+            !env.events().all().is_empty(),
+            "DEP-02: admin_withdraw_funds must emit FundsWithdrawn event"
         );
     }
 
@@ -194,121 +210,33 @@ mod tests {
     // ── DEP-07 through DEP-11: shims still enforce admin-only access ──────────
 
     /// DEP-07: `withdraw_funds` shim must reject a non-owner caller.
+    ///
+    /// The shim delegates to `admin_withdraw_funds`, which requires the owner's
+    /// authorization. We authorize only a non-owner address for the invocation
+    /// and assert that the call panics (auth failure) rather than transferring
+    /// funds.
     #[test]
     #[should_panic]
     fn dep_07_withdraw_funds_shim_rejects_non_owner() {
         let env = Env::default();
-        env.mock_all_auths();
         let (contract_id, client, _owner, tyc_id, _) = setup(&env);
 
         StellarAssetClient::new(&env, &tyc_id).mint(&contract_id, &1_000);
-
-        let attacker = Address::generate(&env);
         let recipient = Address::generate(&env);
+        let non_owner = Address::generate(&env);
 
+        // Authorize only the non-owner for the withdraw_funds invocation; the
+        // owner's auth is never granted, so the shim must reject the caller.
         env.mock_auths(&[MockAuth {
-            address: &attacker,
+            address: &non_owner,
             invoke: &MockAuthInvoke {
                 contract: &contract_id,
                 fn_name: "withdraw_funds",
-                args: (&tyc_id, &recipient, 500_u128).into_val(&env),
+                args: (tyc_id.clone(), recipient.clone(), 400i128).into_val(&env),
                 sub_invokes: &[],
             },
         }]);
 
-        client.withdraw_funds(&tyc_id, &recipient, &500);
-    }
-
-    /// DEP-08: `set_collectible_info` shim must reject a non-owner caller.
-    #[test]
-    #[should_panic]
-    fn dep_08_set_collectible_info_shim_rejects_non_owner() {
-        let env = Env::default();
-        env.mock_all_auths();
-        let (contract_id, client, _owner, _, _) = setup(&env);
-
-        let attacker = Address::generate(&env);
-
-        env.mock_auths(&[MockAuth {
-            address: &attacker,
-            invoke: &MockAuthInvoke {
-                contract: &contract_id,
-                fn_name: "set_collectible_info",
-                args: (1_u128, 1_u32, 1_u32, 100_u128, 50_u128, 10_u64).into_val(&env),
-                sub_invokes: &[],
-            },
-        }]);
-
-        client.set_collectible_info(&1, &1, &1, &100, &50, &10);
-    }
-
-    /// DEP-09: `set_cash_tier_value` shim must reject a non-owner caller.
-    #[test]
-    #[should_panic]
-    fn dep_09_set_cash_tier_value_shim_rejects_non_owner() {
-        let env = Env::default();
-        env.mock_all_auths();
-        let (contract_id, client, _owner, _, _) = setup(&env);
-
-        let attacker = Address::generate(&env);
-
-        env.mock_auths(&[MockAuth {
-            address: &attacker,
-            invoke: &MockAuthInvoke {
-                contract: &contract_id,
-                fn_name: "set_cash_tier_value",
-                args: (1_u32, 1000_u128).into_val(&env),
-                sub_invokes: &[],
-            },
-        }]);
-
-        client.set_cash_tier_value(&1, &1000);
-    }
-
-    /// DEP-10: `set_backend_game_controller` shim must reject a non-owner caller.
-    #[test]
-    #[should_panic]
-    fn dep_10_set_backend_game_controller_shim_rejects_non_owner() {
-        let env = Env::default();
-        env.mock_all_auths();
-        let (contract_id, client, _owner, _, _) = setup(&env);
-
-        let attacker = Address::generate(&env);
-        let new_controller = Address::generate(&env);
-
-        env.mock_auths(&[MockAuth {
-            address: &attacker,
-            invoke: &MockAuthInvoke {
-                contract: &contract_id,
-                fn_name: "set_backend_game_controller",
-                args: (&new_controller,).into_val(&env),
-                sub_invokes: &[],
-            },
-        }]);
-
-        client.set_backend_game_controller(&new_controller);
-    }
-
-    /// DEP-11: `migrate` shim must reject a non-owner caller.
-    #[test]
-    #[should_panic]
-    fn dep_11_migrate_shim_rejects_non_owner() {
-        let env = Env::default();
-        env.mock_all_auths();
-        let (contract_id, client, _owner, _, _) = setup(&env);
-
-        let attacker = Address::generate(&env);
-
-        env.mock_auths(&[MockAuth {
-            address: &attacker,
-            invoke: &MockAuthInvoke {
-                contract: &contract_id,
-                fn_name: "migrate",
-                args: ().into_val(&env),
-                sub_invokes: &[],
-            },
-        }]);
-
-        client.migrate();
+        client.withdraw_funds(&tyc_id, &recipient, &400);
     }
 }

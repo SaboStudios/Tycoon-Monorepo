@@ -26,6 +26,20 @@ mod tests {
         }
     }
 
+    /// `cfg` must populate every fee field and generate distinct addresses.
+    #[test]
+    fn test_cfg_populates_fields_and_addresses() {
+        let env = Env::default();
+        let config = cfg(&env, 2500, 2500, 5000);
+        assert_eq!(config.platform_fee_bps, 2500);
+        assert_eq!(config.creator_fee_bps, 2500);
+        assert_eq!(config.pool_fee_bps, 5000);
+        assert_ne!(
+            config.platform_address, config.pool_address,
+            "cfg must generate distinct platform and pool addresses"
+        );
+    }
+
     /// All fees sum to exactly 10 000 bps — residue must be zero.
     #[test]
     fn test_fees_sum_to_100_pct_no_residue() {
