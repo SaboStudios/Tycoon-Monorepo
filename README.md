@@ -59,3 +59,6 @@ Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 <!-- handsoff-issue-2245 -->
 - #2245: Hold sim_09_withdraw_all_empties_balance in contract/contracts/tycoon-game/src/simulation_scenarios.rs to its documented behavior
+
+<!-- handsoff-issue-2246 -->
+- #2246: Hold sim_10_withdraw_zero_is_noop in contract/contracts/tycoon-game/src/simulation_scenarios.rs to its documented behavior
