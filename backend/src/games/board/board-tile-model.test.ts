@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyCashDelta, computeRulesetHash } from "./board-tile-model";
+import { applyCashDelta, computeRulesetHash, goldenRuleVectors } from "./board-tile-model";
 
 describe("computeRulesetHash", () => {
   it("is deterministic for the canonical ruleset", () => {
@@ -29,5 +29,21 @@ describe("applyCashDelta", () => {
     expect(result.state.cash).toBe(750);
     expect(result.event).toEqual({ delta: -250, cash: 750 });
     expect(input).toEqual(snapshot);
+  });
+});
+
+describe("goldenRuleVectors", () => {
+  it("returns a non-empty table of golden vectors for the tile rule family", () => {
+    const vectors = goldenRuleVectors();
+
+    expect(Array.isArray(vectors)).toBe(true);
+    expect(vectors.length).toBeGreaterThan(0);
+  });
+
+  it("is deterministic so unit tests and the games-replay rebuild equality check can rely on it", () => {
+    const first = goldenRuleVectors();
+    const second = goldenRuleVectors();
+
+    expect(second).toEqual(first);
   });
 });
