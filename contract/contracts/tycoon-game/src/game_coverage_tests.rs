@@ -115,6 +115,62 @@ mod tests {
         );
     }
 
+    /// GCT-02 regression: the TYC withdrawal must not affect the USDC balance
+    /// and vice versa — each token balance is updated independently.
+    #[test]
+    #[allow(deprecated)]
+    fn gct_02_sequential_withdraw_balances_are_independent() {
+        let env = Env::default();
+        env.mock_all_auths();
+        let (contract_id, client, _, tyc_id, usdc_id) = setup(&env);
+
+        fund(&env, &tyc_id, &contract_id, 5_000);
+        fund(&env, &usdc_id, &contract_id, 3_000);
+
+        let recipient = Address::generate(&env);
+
+        // Withdraw TYC only: USDC balances must be untouched.
+        client.withdraw_funds(&tyc_id, &recipient, &2_000);
+        assert_eq!(
+            TokenClient::new(&env, &tyc_id).balance(&contract_id),
+            3_000,
+            "GCT-02: TYC contract balance after TYC withdrawal"
+        );
+        assert_eq!(
+            TokenClient::new(&env, &usdc_id).balance(&contract_id),
+            3_000,
+            "GCT-02: USDC contract balance must be unchanged by TYC withdrawal"
+        );
+        assert_eq!(
+            TokenClient::new(&env, &usdc_id).balance(&recipient),
+            0,
+            "GCT-02: recipient USDC balance must be unchanged by TYC withdrawal"
+        );
+
+        // Withdraw USDC next: TYC balances must remain as they were.
+        client.withdraw_funds(&usdc_id, &recipient, &1_000);
+        assert_eq!(
+            TokenClient::new(&env, &tyc_id).balance(&contract_id),
+            3_000,
+            "GCT-02: TYC contract balance must be unchanged by USDC withdrawal"
+        );
+        assert_eq!(
+            TokenClient::new(&env, &tyc_id).balance(&recipient),
+            2_000,
+            "GCT-02: recipient TYC balance must be unchanged by USDC withdrawal"
+        );
+        assert_eq!(
+            TokenClient::new(&env, &usdc_id).balance(&contract_id),
+            2_000,
+            "GCT-02: USDC contract balance after USDC withdrawal"
+        );
+        assert_eq!(
+            TokenClient::new(&env, &usdc_id).balance(&recipient),
+            1_000,
+            "GCT-02: recipient USDC balance after USDC withdrawal"
+        );
+    }
+
     // ── GCT-03 ───────────────────────────────────────────────────────────────
 
     /// GCT-03: `remove_player_from_game` succeeds when no backend controller
@@ -217,8 +273,6 @@ mod tests {
             assert_eq!(
                 storage::get_state_version(&env),
                 1,
-                "GCT-05: version must remain 1 after second migrate"
-            );
-        });
-    }
-}
+                "GCT-05: version must remain 1 
+
+/* … truncated 57 chars — edit only what you need near the top … */
