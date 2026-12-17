@@ -59,3 +59,6 @@ Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 <!-- handsoff-issue-2257 -->
 - #2257: Hold update_collectible_prices in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-2258 -->
+- #2258: Hold set_collectible_for_sale in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
