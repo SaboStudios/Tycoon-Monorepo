@@ -22,8 +22,6 @@ import {
  * distinct UX state rather than a generic error.
  */
 
-export const SHOP_PURCHASES_PATH = '/api/shop/purchases';
-
 /** Default request timeout for a shop purchase, in milliseconds. */
 export const PURCHASE_TIMEOUT_MS = 15_000;
 
@@ -62,22 +60,6 @@ export type PurchaseOutcome =
   | { status: 'skipped' };
 
 /**
- * Stable key for a purchase intent. Pure function of the payload: no clock,
- * no randomness, so retries 
-export type ShopPurchaseStatus =
-  | 'idle'
-  | 'pending'
-  | 'success'
-  | 'conflict'
-  | 'signed_out'
-  | 'error';
-
-export interface ShopPurchasePayload {
-  sku: string;
-  quantity: number;
-}
-
-/**
  * The documented success body from shop-api: a JSON object carrying the
  * created order's id. Anything else (empty object, non-object, missing id)
  * is not a successful purchase.
@@ -86,13 +68,6 @@ export interface ShopPurchaseOrder {
   orderId: string;
   [key: string]: unknown;
 }
-
-export type PurchaseOutcome =
-  | { status: 'success'; result: ShopPurchaseResult }
-  | { status: 'conflict'; conflict: ShopPurchaseConflict }
-  | { status: 'signed_out'; message: string }
-  | { status: 'error'; message: string }
-  | { status: 'skipped' };
 
 /**
  * Stable key for a purchase intent. Pure function of the payload: no clock,
