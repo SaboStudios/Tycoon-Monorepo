@@ -53,3 +53,6 @@ Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 <!-- handsoff-issue-2248 -->
 - #2248: Hold sim_15_partial_usdc_withdrawal_leaves_correct_residual in contract/contracts/tycoon-game/src/simulation_scenarios.rs to its documented behavior
+
+<!-- handsoff-issue-2256 -->
+- #2256: Hold restock_collectible in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
