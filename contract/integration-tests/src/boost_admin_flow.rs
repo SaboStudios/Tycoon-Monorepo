@@ -89,6 +89,23 @@ mod tests {
         assert_eq!(active.get(0).unwrap().value, 2000);
     }
 
+    /// Admin can grant boosts to a freshly-generated player (not in fixture accounts).
+    #[test]
+    fn admin_grants_boost_to_new_player() {
+        let f = Fixture::new();
+        let new_player = Address::generate(&f.env);
+        assert_ne!(new_player, f.player_a);
+        assert_ne!(new_player, f.player_b);
+
+        f.boost_system
+            .admin_grant_boost(&new_player, &nb(1, BoostType::Additive, 2000, 0));
+
+        let active = f.boost_system.get_active_boosts(&new_player);
+        assert_eq!(active.len(), 1);
+        assert_eq!(active.get(0).unwrap().id, 1);
+        assert_eq!(active.get(0).unwrap().value, 2000);
+    }
+
     /// Admin grants different boosts to all three fixture players; each has
     /// independent state and correct calculations.
     #[test]
@@ -135,6 +152,7 @@ mod tests {
         assert_eq!(f.boost_system.calculate_total_boost(&f.player_b), 15000);
         assert_eq!(f.boost_system.get_active_boosts(&f.player_c).len(), 1);
         assert_eq!(f.boost_system.calculate_total_boost(&f.player_c), 12000);
+    }
     }
 
     /// Admin-granted boost is included in `calculate_total_boost`.
