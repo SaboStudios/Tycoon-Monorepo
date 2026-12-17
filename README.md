@@ -56,3 +56,6 @@ Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 <!-- handsoff-issue-2253 -->
 - #2253: Hold migrate in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-2254 -->
+- #2254: Hold init_shop in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
