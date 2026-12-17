@@ -50,3 +50,6 @@ Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 <!-- handsoff-issue-1889 -->
 - #1889: backend: admin ledger controller/service pair has no spec despite being the reconciliation read path
+
+<!-- handsoff-issue-2252 -->
+- #2252: Hold initialize in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
