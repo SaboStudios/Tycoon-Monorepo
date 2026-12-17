@@ -193,6 +193,34 @@ mod tests {
 
     // ── DEP-07 through DEP-11: shims still enforce admin-only access ──────────
 
-    /// DEP-07: `withdraw_funds` shim must 
+    /// DEP-07: `withdraw_funds` shim must reject a non-owner caller.
+    ///
+    /// The shim delegates to `admin_withdraw_funds`, which requires the owner's
+    /// authorization. We authorize only a non-owner address for the invocation
+    /// and assert that the call panics (auth failure) rather than transferring
+    /// funds.
+    #[test]
+    #[should_panic]
+    fn dep_07_withdraw_funds_shim_rejects_non_owner() {
+        let env = Env::default();
+        let (contract_id, client, _owner, tyc_id, _) = setup(&env);
 
-/* … truncated 3733 chars — edit only what you need near the top … */
+        StellarAssetClient::new(&env, &tyc_id).mint(&contract_id, &1_000);
+        let recipient = Address::generate(&env);
+        let non_owner = Address::generate(&env);
+
+        // Authorize only the non-owner for the withdraw_funds invocation; the
+        // owner's auth is never granted, so the shim must reject the caller.
+        env.mock_auths(&[MockAuth {
+            address: &non_owner,
+            invoke: &MockAuthInvoke {
+                contract: &contract_id,
+                fn_name: "withdraw_funds",
+                args: (tyc_id.clone(), recipient.clone(), 400i128).into_val(&env),
+                sub_invokes: &[],
+            },
+        }]);
+
+        client.withdraw_funds(&tyc_id, &recipient, &400);
+    }
+}
