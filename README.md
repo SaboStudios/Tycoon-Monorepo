@@ -59,3 +59,6 @@ Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 <!-- handsoff-issue-2254 -->
 - #2254: Hold init_shop in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-2255 -->
+- #2255: Hold stock_shop in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
