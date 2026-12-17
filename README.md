@@ -53,3 +53,21 @@ Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 <!-- handsoff-issue-2247 -->
 - #2247: Hold sim_14_all_cash_tiers_set_and_retrieved_independently in contract/contracts/tycoon-game/src/simulation_scenarios.rs to its documented behavior
+
+<!-- handsoff-issue-2212 -->
+- #2212: Hold withdraw_funds in contract/contracts/tycoon-reward-system/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-2248 -->
+- #2248: Hold sim_15_partial_usdc_withdrawal_leaves_correct_residual in contract/contracts/tycoon-game/src/simulation_scenarios.rs to its documented behavior
+
+<!-- handsoff-issue-2256 -->
+- #2256: Hold restock_collectible in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-2257 -->
+- #2257: Hold update_collectible_prices in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-2258 -->
+- #2258: Hold set_collectible_for_sale in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-2210 -->
+- #2210: Hold set_fee_config in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
