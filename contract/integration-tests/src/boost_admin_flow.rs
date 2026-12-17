@@ -89,6 +89,54 @@ mod tests {
         assert_eq!(active.get(0).unwrap().value, 2000);
     }
 
+    /// Admin grants different boosts to all three fixture players; each has
+    /// independent state and correct calculations.
+    #[test]
+    fn admin_grants_independent_boosts_to_all_players() {
+        let f = Fixture::new();
+
+        // Distinct admin-granted boosts for each fixture player.
+        f.boost_system
+            .admin_grant_boost(&f.player_a, &nb(1, BoostType::Additive, 5000, 0));
+        f.boost_system
+            .admin_grant_boost(&f.player_b, &nb(2, BoostType::Multiplicative, 15000, 0));
+        f.boost_system
+            .admin_grant_boost(&f.player_c, &nb(3, BoostType::Additive, 2000, 0));
+
+        // Each player has exactly their own boost.
+        let active_a = f.boost_system.get_active_boosts(&f.player_a);
+        assert_eq!(active_a.len(), 1);
+        assert_eq!(active_a.get(0).unwrap().id, 1);
+        assert_eq!(active_a.get(0).unwrap().value, 5000);
+
+        let active_b = f.boost_system.get_active_boosts(&f.player_b);
+        assert_eq!(active_b.len(), 1);
+        assert_eq!(active_b.get(0).unwrap().id, 2);
+        assert_eq!(active_b.get(0).unwrap().value, 15000);
+
+        let active_c = f.boost_system.get_active_boosts(&f.player_c);
+        assert_eq!(active_c.len(), 1);
+        assert_eq!(active_c.get(0).unwrap().id, 3);
+        assert_eq!(active_c.get(0).unwrap().value, 2000);
+
+        // Correct calculations per player.
+        // player_a: +50% additive → 10000 * 1.50 = 15000
+        assert_eq!(f.boost_system.calculate_total_boost(&f.player_a), 15000);
+        // player_b: 1.5x multiplicative → 10000 * 1.5 = 15000
+        assert_eq!(f.boost_system.calculate_total_boost(&f.player_b), 15000);
+        // player_c: +20% additive → 10000 * 1.20 = 12000
+        assert_eq!(f.boost_system.calculate_total_boost(&f.player_c), 12000);
+
+        // Independence: revoking player_a's boost leaves player_b and player_c intact.
+        f.boost_system.admin_revoke_boost(&f.player_a, &1u128);
+        assert_eq!(f.boost_system.get_active_boosts(&f.player_a).len(), 0);
+        assert_eq!(f.boost_system.calculate_total_boost(&f.player_a), 10000);
+        assert_eq!(f.boost_system.get_active_boosts(&f.player_b).len(), 1);
+        assert_eq!(f.boost_system.calculate_total_boost(&f.player_b), 15000);
+        assert_eq!(f.boost_system.get_active_boosts(&f.player_c).len(), 1);
+        assert_eq!(f.boost_system.calculate_total_boost(&f.player_c), 12000);
+    }
+
     /// Admin-granted boost is included in `calculate_total_boost`.
     #[test]
     fn admin_grant_affects_total_boost_calculation() {
@@ -204,7 +252,6 @@ mod tests {
         assert_eq!(f.boost_system.get_active_boosts(&f.player_a).len(), 0);
         assert_eq!(f.boost_system.get_active_boosts(&f.player_b).len(), 1);
     }
-
     /// Admin-granted boost is revoked before reward calculation — base reward applies.
     #[test]
     fn admin_revoke_before_reward_calculation_uses_base() {
