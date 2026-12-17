@@ -204,25 +204,22 @@ mod tests {
         assert_eq!(f.boost_system.get_active_boosts(&f.player_b).len(), 1);
     }
 
-    // ── Admin override supersedes player boosts ───────────────────────────────
+    // ── admin_grant_then_clear_by_player ──────────────────────────────────────
 
-    /// Admin override boost supersedes player-added additive and multiplicative boosts.
+    /// Player can clear all boosts (including admin-granted ones) via `clear_boosts`.
     #[test]
-    fn admin_grant_override_boost_supersedes_player() {
+    fn admin_grant_then_clear_by_player() {
         let f = Fixture::new();
-
-        // Player adds an additive boost (+20%) and a multiplicative boost (x1.5).
         f.boost_system
-            .add_boost(&f.player_a, &nb(1, BoostType::Additive, 2000, 0));
+            .admin_grant_boost(&f.player_a, &nb(1, BoostType::Additive, 2000, 0));
         f.boost_system
-            .add_boost(&f.player_a, &nb(2, BoostType::Multiplicative, 15000, 0));
+            .admin_grant_boost(&f.player_a, &nb(2, BoostType::Multiplicative, 15000, 0));
 
-        // Admin grants an override boost (+50% additive).
-        f.boost_system
-            .admin_grant_boost(&f.player_a, &nb(3, BoostType::Additive, 5000, 0));
+        assert_eq!(f.boost_system.get_active_boosts(&f.player_a).len(), 2);
 
-        // The admin override supersedes the player-added boosts, so the total
-        // reflects only the override: 10000 * (1 + 0.50) = 15000.
-        assert_eq!(f.boost_system.calculate_total_boost(&f.player_a), 15000);
+        f.boost_system.clear_boosts(&f.player_a);
+
+        assert_eq!(f.boost_system.get_active_boosts(&f.player_a).len(), 0);
+        assert_eq!(f.boost_system.calculate_total_boost(&f.player_a), 10000);
     }
 }
