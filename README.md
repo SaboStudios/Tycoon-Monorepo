@@ -51,6 +51,9 @@ Report security issues privately as described in [SECURITY.md](SECURITY.md).
 <!-- handsoff-issue-1889 -->
 - #1889: backend: admin ledger controller/service pair has no spec despite being the reconciliation read path
 
+<!-- handsoff-issue-2247 -->
+- #2247: Hold sim_14_all_cash_tiers_set_and_retrieved_independently in contract/contracts/tycoon-game/src/simulation_scenarios.rs to its documented behavior
+
 <!-- handsoff-issue-2212 -->
 - #2212: Hold withdraw_funds in contract/contracts/tycoon-reward-system/src/lib.rs to its documented behavior
 
