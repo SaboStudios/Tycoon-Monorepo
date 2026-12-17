@@ -242,4 +242,4 @@ impl TycoonMainGame {
 
         // Single persistent write covers all 
 
-/* … truncated 465 chars — edit only what you need near the top … */
+/* … truncated 71 chars — edit only what you need near the top … */
