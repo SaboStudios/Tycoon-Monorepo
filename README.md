@@ -53,3 +53,6 @@ Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 <!-- handsoff-issue-2243 -->
 - #2243: Hold sim_01_treasury_invariant_deposit_escrow_release in contract/contracts/tycoon-game/src/simulation_scenarios.rs to its documented behavior
+
+<!-- handsoff-issue-2244 -->
+- #2244: Hold sim_02_treasury_invariant_after_partial_withdrawal in contract/contracts/tycoon-game/src/simulation_scenarios.rs to its documented behavior
