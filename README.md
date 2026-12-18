@@ -101,3 +101,6 @@ Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 <!-- handsoff-issue-2277 -->
 - #2277: Hold only_admin_can_clear_boosts in contract/contracts/tycoon-boost-system/src/security_review_tests.rs to its documented behavior
+
+<!-- handsoff-issue-2278 -->
+- #2278: Hold only_admin_can_grant_boost in contract/contracts/tycoon-boost-system/src/security_review_tests.rs to its documented behavior
