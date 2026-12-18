@@ -1,4 +1,4 @@
-﻿use super::*;
+use super::*;
 use crate::types::{Perk, CASH_TIERS};
 use soroban_sdk::{
     testutils::{Address as _, Events},
@@ -98,7 +98,7 @@ fn test_transfer_insufficient_balance() {
 
     // Try to transfer 5 (should return error)
     let result = client.try_transfer(&alice, &bob, &1, &5);
-    assert!(result.is_err());
+    assert_eq!(result, Err(Ok(CollectibleError::InsufficientBalance)));
 }
 
 #[test]
@@ -314,7 +314,7 @@ fn test_buy_from_shop_insufficient_stock() {
 
     // Try to buy - should fail with InsufficientStock
     let result = client.try_buy_collectible_from_shop(&buyer, &1, &false);
-    assert!(result.is_err());
+    assert_eq!(result, Err(Ok(CollectibleError::InsufficientStock)));
 }
 
 #[test]
@@ -1291,7 +1291,7 @@ fn test_stock_shop_fails_with_zero_amount() {
 
     // Try to stock with zero amount
     let result = client.try_stock_shop(&0, &1, &3, &1000, &500);
-    assert!(result.is_err());
+    assert_eq!(result, Err(Ok(CollectibleError::InvalidAmount)));
 }
 
 #[test]
@@ -1307,7 +1307,7 @@ fn test_stock_shop_fails_with_invalid_perk() {
 
     // Try to stock with invalid perk (> 11)
     let result = client.try_stock_shop(&100, &12, &3, &1000, &500);
-    assert!(result.is_err());
+    assert_eq!(result, Err(Ok(CollectibleError::InvalidPerk)));
 }
 
 #[test]
@@ -1329,9 +1329,44 @@ fn test_stock_shop_fails_with_invalid_strength() {
     let result = client.try_stock_shop(&100, &1, &6, &1000, &500);
     assert!(result.is_err());
 
-    // Try to stock TaxRefund with strength 0
-    let result = client.try_stock_shop(&100, &2, &0, &2000, &1000);
-    assert!(result.is_err());
+    // Try both out-of-range values for TaxRefund.
+    assert_eq!(
+        client.try_stock_shop(&100, &2, &0, &2000, &1000),
+        Err(Ok(CollectibleError::InvalidStrength))
+    );
+    assert_eq!(
+        client.try_stock_shop(&100, &2, &6, &2000, &1000),
+        Err(Ok(CollectibleError::InvalidStrength))
+    );
+}
+
+#[test]
+fn test_stock_shop_only_restricts_strength_for_cash_tiered_and_tax_refund() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let contract_id = env.register(TycoonCollectibles, ());
+    let client = TycoonCollectiblesClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    client.initialize(&admin);
+
+    for strength in [0, 6] {
+        assert_eq!(
+            client.try_stock_shop(&100, &1, &strength, &1000, &500),
+            Err(Ok(CollectibleError::InvalidStrength))
+        );
+        assert_eq!(
+            client.try_stock_shop(&100, &2, &strength, &1000, &500),
+            Err(Ok(CollectibleError::InvalidStrength))
+        );
+        assert!(client
+            .try_stock_shop(&100, &5, &strength, &1000, &500)
+            .is_ok());
+    }
+
+    let first = client.stock_shop(&10, &5, &0, &1000, &500);
+    let second = client.stock_shop(&10, &5, &6, &1000, &500);
+    assert!(second > first);
 }
 
 #[test]
@@ -2181,8 +2216,14 @@ fn test_token_metadata_setting() {
     let name = soroban_sdk::String::from_str(&env, "Tycoon Cash Boost");
     let description = soroban_sdk::String::from_str(&env, "A powerful cash boost collectible");
     let image = soroban_sdk::String::from_str(&env, "https://images.tycoon.com/cash-boost.png");
-    let animation_url = Some(soroban_sdk::String::from_str(&env, "https://animations.tycoon.com/cash-boost.mp4"));
-    let external_url = Some(soroban_sdk::String::from_str(&env, "https://tycoon.com/collectibles/1"));
+    let animation_url = Some(soroban_sdk::String::from_str(
+        &env,
+        "https://animations.tycoon.com/cash-boost.mp4",
+    ));
+    let external_url = Some(soroban_sdk::String::from_str(
+        &env,
+        "https://tycoon.com/collectibles/1",
+    ));
 
     let mut attributes = Vec::new(&env);
     let attr1 = crate::types::MetadataAttribute {
@@ -2198,7 +2239,15 @@ fn test_token_metadata_setting() {
     attributes.push_back(attr1);
     attributes.push_back(attr2);
 
-    client.set_token_metadata(&token_id, &name, &description, &image, &animation_url, &external_url, &attributes);
+    client.set_token_metadata(
+        &token_id,
+        &name,
+        &description,
+        &image,
+        &animation_url,
+        &external_url,
+        &attributes,
+    );
 
     // Verify metadata
     let metadata = client.token_metadata(&token_id).unwrap();
@@ -2231,14 +2280,20 @@ fn test_token_uri_generation() {
 
     // Test token URI — verify it starts with the base URI and is non-empty
     let uri = client.token_uri(&token_id);
-    assert!(uri.len() > base_uri.len(), "URI should include token ID suffix");
+    assert!(
+        uri.len() > base_uri.len(),
+        "URI should include token ID suffix"
+    );
 
     // Test with IPFS
     let ipfs_uri = soroban_sdk::String::from_str(&env, "ipfs://Qm");
     client.set_base_uri(&ipfs_uri, &1, &false);
 
     let uri2 = client.token_uri(&token_id);
-    assert!(uri2.len() > ipfs_uri.len(), "IPFS URI should include token ID suffix");
+    assert!(
+        uri2.len() > ipfs_uri.len(),
+        "IPFS URI should include token ID suffix"
+    );
 }
 
 #[test]
@@ -2289,7 +2344,15 @@ fn test_metadata_frozen_prevents_metadata_changes() {
     let image = soroban_sdk::String::from_str(&env, "https://test.com/image.png");
     let attributes = Vec::new(&env);
 
-    let result = client.try_set_token_metadata(&token_id, &name, &description, &image, &None, &None, &attributes);
+    let result = client.try_set_token_metadata(
+        &token_id,
+        &name,
+        &description,
+        &image,
+        &None,
+        &None,
+        &attributes,
+    );
     assert!(result.is_err());
 }
 

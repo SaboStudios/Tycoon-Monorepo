@@ -1,8 +1,8 @@
 #![cfg(test)]
 
 use crate::storage::{
-    get_game, get_game_settings, set_game, set_game_settings, Game, GameMode, GameSettings,
-    GameStatus, next_game_id,
+    get_game, get_game_settings, next_game_id, set_game, set_game_settings, Game, GameMode,
+    GameSettings, GameStatus,
 };
 use crate::{TycoonMainGame, TycoonMainGameClient};
 use soroban_sdk::{
@@ -24,7 +24,10 @@ fn create_user(env: &Env) -> Address {
 fn setup_contract(env: &Env) -> (Address, TycoonMainGameClient, Address, Address, Address) {
     let admin = create_admin(env);
     let reward_system = Address::generate(env);
-    let usdc_token = Address::generate(env);
+    let usdc_token_admin = Address::generate(env);
+    let usdc_token = env
+        .register_stellar_asset_contract_v2(usdc_token_admin.clone())
+        .address();
 
     let contract_id = env.register(TycoonMainGame, ());
     let client = TycoonMainGameClient::new(env, &contract_id);
@@ -287,6 +290,17 @@ fn test_pause_twice_panics() {
     client.pause(&admin, &reason, &1000);
 }
 
+#[test]
+#[should_panic(expected = "Pause duration must be greater than zero")]
+fn test_pause_rejects_zero_duration() {
+    let env = Env::default();
+    env.mock_all_auths();
+
+    let (_, client, admin, _, _) = setup_contract(&env);
+    let reason = Symbol::new(&env, "SEC");
+    client.pause(&admin, &reason, &0);
+}
+
 // ============================================================
 // Unpause Tests
 // ============================================================
@@ -414,9 +428,25 @@ fn test_leave_pending_game_removes_player_and_updates_joined() {
     });
 
     let game_before = client.get_game(&1).unwrap();
-    assert_eq!(game_before.joined_players.len(), 1);
-    assert_eq!(game_before.joined_players.get(0), Some(creator));
+    assert_eq!(game_before.joined_players.len(), 2);
+    assert_eq!(game_before.joined_players.get(0), Some(creator.clone()));
+    assert_eq!(game_before.total_staked, 1000);
     assert!(matches!(game_before.status, GameStatus::Pending));
+
+    // player2 leaves and gets refunded
+    client.leave_pending_game(&1, &player2);
+
+    let game_after = client.get_game(&1).unwrap();
+    assert_eq!(game_after.joined_players.len(), 1);
+    assert_eq!(game_after.joined_players.get(0), Some(creator.clone()));
+    assert_eq!(game_after.total_staked, 500);
+    assert!(matches!(game_after.status, GameStatus::Pending));
+
+    // player2 was refunded their stake
+    assert_eq!(
+        StellarAssetClient::new(&env, &usdc_token).balance(&player2),
+        500
+    );
 }
 
 #[test]
@@ -436,19 +466,24 @@ fn test_leave_pending_game_with_stake_refunds_player() {
         let id = next_game_id(&env);
         set_game(
             &env,
-            &make_game_with_stake(
-                &env,
-                id,
-                creator.clone(),
-                stake,
-                &[player2.clone()],
-            ),
+            &make_game_with_stake(&env, id, creator.clone(), stake, &[player2.clone()]),
         );
     });
 
     // player2 leaves and gets refunded
+    client.leave_pending_game(&1, &player2);
+
     let game = client.get_game(&1).unwrap();
     assert_eq!(game.joined_players.len(), 1);
+    assert_eq!(game.joined_players.get(0), Some(creator));
+    assert_eq!(game.total_staked, stake);
+    assert!(matches!(game.status, GameStatus::Pending));
+
+    // player2 was refunded their stake
+    assert_eq!(
+        StellarAssetClient::new(&env, &usdc_token).balance(&player2),
+        stake as i128
+    );
 }
 
 #[test]
@@ -467,13 +502,7 @@ fn test_leave_pending_game_decrements_total_staked() {
         let id = next_game_id(&env);
         set_game(
             &env,
-            &make_game_with_stake(
-                &env,
-                id,
-                creator.clone(),
-                stake,
-                &[player2.clone()],
-            ),
+            &make_game_with_stake(&env, id, creator.clone(), stake, &[player2.clone()]),
         );
     });
 

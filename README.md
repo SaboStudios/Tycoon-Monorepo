@@ -50,3 +50,48 @@ Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 <!-- handsoff-issue-1889 -->
 - #1889: backend: admin ledger controller/service pair has no spec despite being the reconciliation read path
+
+<!-- handsoff-issue-2243 -->
+- #2243: Hold sim_01_treasury_invariant_deposit_escrow_release in contract/contracts/tycoon-game/src/simulation_scenarios.rs to its documented behavior
+
+<!-- handsoff-issue-2244 -->
+- #2244: Hold sim_02_treasury_invariant_after_partial_withdrawal in contract/contracts/tycoon-game/src/simulation_scenarios.rs to its documented behavior
+
+<!-- handsoff-issue-2245 -->
+- #2245: Hold sim_09_withdraw_all_empties_balance in contract/contracts/tycoon-game/src/simulation_scenarios.rs to its documented behavior
+
+<!-- handsoff-issue-2246 -->
+- #2246: Hold sim_10_withdraw_zero_is_noop in contract/contracts/tycoon-game/src/simulation_scenarios.rs to its documented behavior
+
+<!-- handsoff-issue-2252 -->
+- #2252: Hold initialize in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-2253 -->
+- #2253: Hold migrate in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-2254 -->
+- #2254: Hold init_shop in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-2255 -->
+- #2255: Hold stock_shop in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-2247 -->
+- #2247: Hold sim_14_all_cash_tiers_set_and_retrieved_independently in contract/contracts/tycoon-game/src/simulation_scenarios.rs to its documented behavior
+
+<!-- handsoff-issue-2212 -->
+- #2212: Hold withdraw_funds in contract/contracts/tycoon-reward-system/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-2248 -->
+- #2248: Hold sim_15_partial_usdc_withdrawal_leaves_correct_residual in contract/contracts/tycoon-game/src/simulation_scenarios.rs to its documented behavior
+
+<!-- handsoff-issue-2256 -->
+- #2256: Hold restock_collectible in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-2257 -->
+- #2257: Hold update_collectible_prices in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-2258 -->
+- #2258: Hold set_collectible_for_sale in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-2210 -->
+- #2210: Hold set_fee_config in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior

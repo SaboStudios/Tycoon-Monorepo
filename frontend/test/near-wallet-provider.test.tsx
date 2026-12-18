@@ -1,136 +1,159 @@
-import { render, screen, act } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
-import React, { useEffect } from "react";
+import { act, render, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 import {
-  NearWalletContext,
+  NearWalletNotInstalledError,
+  NearWalletProvider,
+  NearWalletRejectedError,
   useNearWallet,
-  type CallContractMethodParams,
-} from "@/components/providers/near-wallet-provider";
-import { createMockNearWalletValue } from "@/test/near-wallet-mock";
-import type { NearTxRecord } from "@/lib/near/types";
-import { MAX_DEPOSIT_YOCTO } from "@/lib/near/security";
+} from '@/components/providers/near-wallet-provider';
 
-/** Renders a headless component that calls the provided action on mount. */
-function Harness({ action }: { action: () => void }) {
-  useEffect(() => { action(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+const signAndSendTransaction = vi.fn();
+const signOut = vi.fn().mockResolvedValue(undefined);
+const walletMock = { signAndSendTransaction, signOut };
+
+let selectorWallet = vi.fn().mockResolvedValue(walletMock);
+let storeState: { accounts: Array<{ accountId: string }> } = { accounts: [] };
+const subscribers: Array<(state: typeof storeState) => void> = [];
+
+vi.mock('@near-wallet-selector/core', () => ({
+  setupWalletSelector: vi.fn().mockImplementation(async () => ({
+    wallet: (...args: unknown[]) => selectorWallet(...args),
+    store: {
+      getState: () => storeState,
+      observable: {
+        subscribe: (cb: (state: typeof storeState) => void) => {
+          subscribers.push(cb);
+          return { unsubscribe: () => undefined };
+        },
+      },
+    },
+  })),
+}));
+
+vi.mock('@near-wallet-selector/modal-ui', () => ({
+  setupModal: vi.fn().mockReturnValue({ show: vi.fn() }),
+}));
+
+vi.mock('@near-wallet-selector/my-near-wallet', () => ({
+  setupMyNearWallet: vi.fn().mockReturnValue({}),
+}));
+
+function Harness({ onReady }: { onReady: (value: ReturnType<typeof useNearWallet>) => void }) {
+  const value = useNearWallet();
+  onReady(value);
   return null;
 }
 
-const BASE_PARAMS: CallContractMethodParams = {
-  contractId: "guest-book.testnet",
-  methodName: "addMessage",
-  args: { text: "hello" },
-};
+async function renderProvider() {
+  let latest: ReturnType<typeof useNearWallet> | null = null;
+  render(
+    <NearWalletProvider>
+      <Harness
+        onReady={(value) => {
+          latest = value;
+        }}
+      />
+    </NearWalletProvider>,
+  );
+  await waitFor(() => expect(latest?.ready).toBe(true));
+  return () => {
+    if (!latest) throw new Error('provider value not ready');
+    return latest;
+  };
+}
 
-describe("callContractMethod — via mock context", () => {
-  it("calls the mock and resolves undefined by default", async () => {
-    const callContractMethod = vi.fn().mockResolvedValue(undefined);
-    const value = createMockNearWalletValue({ callContractMethod });
+describe('NearWalletProvider', () => {
+  beforeEach(() => {
+    signAndSendTransaction.mockReset();
+    signOut.mockClear();
+    selectorWallet = vi.fn().mockResolvedValue(walletMock);
+    storeState = { accounts: [] };
+    subscribers.length = 0;
+  });
+
+  it('resolves callContractMethod and records a confirmed transaction', async () => {
+    signAndSendTransaction.mockResolvedValue({
+      transaction: { hash: 'ABC123' },
+      status: { SuccessValue: '' },
+    });
+    const getValue = await renderProvider();
+
+    let record;
+    await act(async () => {
+      record = await getValue().callContractMethod('addMessage', { text: 'hi' });
+    });
+
+    expect(record).toMatchObject({ phase: 'confirmed', methodName: 'addMessage' });
+    expect(getValue().transactions).toHaveLength(1);
+    expect(getValue().transactions[0].phase).toBe('confirmed');
+  });
+
+  it('maps a user rejection to NearWalletRejectedError, distinct from a missing wallet', async () => {
+    signAndSendTransaction.mockRejectedValue(new Error('User rejected the request'));
+    const getValue = await renderProvider();
+
+    await expect(
+      act(async () => {
+        await getValue().callContractMethod('addMessage');
+      }),
+    ).rejects.toBeInstanceOf(NearWalletRejectedError);
+
+    expect(getValue().transactions[0].phase).toBe('failed');
+  });
+
+  it('maps a missing wallet to NearWalletNotInstalledError, not a rejection', async () => {
+    selectorWallet = vi.fn().mockRejectedValue(new Error('No wallet selected'));
+    const getValue = await renderProvider();
+
+    await expect(
+      act(async () => {
+        await getValue().callContractMethod('addMessage');
+      }),
+    ).rejects.toBeInstanceOf(NearWalletNotInstalledError);
+
+    expect(getValue().transactions[0].phase).toBe('failed');
+  });
+
+  it('clearTransactions empties the transaction list', async () => {
+    signAndSendTransaction.mockResolvedValue({
+      transaction: { hash: 'ABC123' },
+      status: { SuccessValue: '' },
+    });
+    const getValue = await renderProvider();
 
     await act(async () => {
-      render(
-        <NearWalletContext.Provider value={value}>
-          <Harness action={() => { void callContractMethod(BASE_PARAMS); }} />
-        </NearWalletContext.Provider>,
-      );
+      await getValue().callContractMethod('addMessage');
+    });
+    expect(getValue().transactions).toHaveLength(1);
+
+    act(() => {
+      getValue().clearTransactions();
+    });
+    expect(getValue().transactions).toHaveLength(0);
+  });
+
+  it('only displays the latest transaction', async () => {
+    signAndSendTransaction
+      .mockResolvedValueOnce({ transaction: { hash: 'ONE' }, status: { SuccessValue: '' } })
+      .mockResolvedValueOnce({ transaction: { hash: 'TWO' }, status: { SuccessValue: '' } });
+    const getValue = await renderProvider();
+
+    await act(async () => {
+      await getValue().callContractMethod('addMessage');
+    });
+    await act(async () => {
+      await getValue().callContractMethod('addMessage');
     });
 
-    expect(callContractMethod).toHaveBeenCalledWith(BASE_PARAMS);
+    expect(getValue().transactions).toHaveLength(1);
+    expect(getValue().transactions[0].hash).toBe('TWO');
   });
 
-  it("propagates rejection from callContractMethod", async () => {
-    const err = new Error("NEAR wallet is not ready");
-    const callContractMethod = vi.fn().mockRejectedValue(err);
-    const value = createMockNearWalletValue({ callContractMethod });
-
-    await expect(callContractMethod(BASE_PARAMS)).rejects.toThrow(
-      "NEAR wallet is not ready",
-    );
-  });
-
-  it("propagates user-rejection error", async () => {
-    const err = new Error("User rejected the request");
-    const callContractMethod = vi.fn().mockRejectedValue(err);
-    const value = createMockNearWalletValue({ callContractMethod });
-
-    await expect(callContractMethod(BASE_PARAMS)).rejects.toThrow(
-      "User rejected the request",
-    );
-  });
-});
-
-describe("clearTransactions — via mock context", () => {
-  it("clears the transactions list when invoked", () => {
-    const tx: NearTxRecord = {
-      id: "1",
-      phase: "confirmed",
-      methodName: "addMessage",
-      contractId: "guest-book.testnet",
-    };
-
-    let capturedClear: (() => void) | undefined;
-
-    function Capture() {
-      const { clearTransactions } = useNearWallet();
-      capturedClear = clearTransactions;
+  it('throws when used outside the provider', () => {
+    function Bomb() {
+      useNearWallet();
       return null;
     }
-
-    const clearTransactions = vi.fn();
-    const value = createMockNearWalletValue({
-      transactions: [tx],
-      clearTransactions,
-    });
-
-    render(
-      <NearWalletContext.Provider value={value}>
-        <Capture />
-      </NearWalletContext.Provider>,
-    );
-
-    act(() => { capturedClear?.(); });
-    expect(clearTransactions).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("transactions list — display only latest", () => {
-  it("renders only the first transaction record (latest)", () => {
-    const transactions: NearTxRecord[] = [
-      { id: "1", phase: "pending", methodName: "mintNFT", contractId: "nft.testnet" },
-      { id: "2", phase: "confirmed", methodName: "addMessage", contractId: "guest-book.testnet" },
-    ];
-
-    render(
-      <NearWalletContext.Provider
-        value={createMockNearWalletValue({ accountId: "a.testnet", transactions })}
-      >
-        <div data-testid="wallet-root">
-          {/* Inline minimal render to assert only latest shown */}
-          <span>{transactions[0].methodName}</span>
-        </div>
-      </NearWalletContext.Provider>,
-    );
-
-    expect(screen.getByText("mintNFT")).toBeTruthy();
-    expect(screen.queryByText("addMessage")).toBeNull();
-  });
-});
-
-describe("callContractMethod — deposit guard (via mock)", () => {
-  it("rejects a deposit exceeding MAX_DEPOSIT_YOCTO", async () => {
-    const oversized = MAX_DEPOSIT_YOCTO + BigInt(1);
-    const callContractMethod = vi.fn().mockRejectedValue(
-      new Error(`Deposit ${oversized.toString()} yoctoNEAR exceeds the safe limit`),
-    );
-    await expect(
-      callContractMethod({ ...BASE_PARAMS, deposit: oversized }),
-    ).rejects.toThrow("exceeds the safe limit");
-  });
-
-  it("accepts a deposit of exactly MAX_DEPOSIT_YOCTO", async () => {
-    const callContractMethod = vi.fn().mockResolvedValue(undefined);
-    await expect(
-      callContractMethod({ ...BASE_PARAMS, deposit: MAX_DEPOSIT_YOCTO }),
-    ).resolves.toBeUndefined();
+    expect(() => render(<Bomb />)).toThrow('useNearWallet must be used within NearWalletProvider');
   });
 });
