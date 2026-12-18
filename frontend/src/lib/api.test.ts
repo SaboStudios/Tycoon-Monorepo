@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import {
+  clearIdempotencyKeyForPurchase,
   generateIdempotencyKey,
   getIdempotencyKeyForPurchase,
   purchasePayloadFingerprint,
@@ -46,6 +47,27 @@ describe('getIdempotencyKeyForPurchase', () => {
     expect(getIdempotencyKeyForPurchase({ sku: 'SKU-123', quantity: 2 })).not.toBe(
       getIdempotencyKeyForPurchase({ sku: 'SKU-123', quantity: 3 }),
     );
+  });
+});
+
+describe('clearIdempotencyKeyForPurchase', () => {
+  it('clears the cached key so a subsequent purchase is treated as a new intent', () => {
+    const payload = { sku: 'SKU-123', quantity: 2 };
+    const firstKey = getIdempotencyKeyForPurchase(payload);
+
+    clearIdempotencyKeyForPurchase(payload);
+
+    expect(getIdempotencyKeyForPurchase(payload)).not.toBe(firstKey);
+  });
+
+  it('does not clear the cached key for a different payload', () => {
+    const payload = { sku: 'SKU-123', quantity: 2 };
+    const otherPayload = { sku: 'SKU-456', quantity: 2 };
+    const otherKey = getIdempotencyKeyForPurchase(otherPayload);
+
+    clearIdempotencyKeyForPurchase(payload);
+
+    expect(getIdempotencyKeyForPurchase(otherPayload)).toBe(otherKey);
   });
 });
 
