@@ -98,3 +98,6 @@ Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 <!-- handsoff-issue-2271 -->
 - #2271: Hold set_backend_minter in contract/contracts/tycoon-reward-system/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-2272 -->
+- #2272: Hold clear_backend_minter in contract/contracts/tycoon-reward-system/src/lib.rs to its documented behavior
