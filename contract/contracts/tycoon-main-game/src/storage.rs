@@ -270,9 +270,51 @@ pub fn set_paused_at(env: &Env, timestamp: u64) {
 
 pub fn get_pause_expiry(env: &Env) -> u32 {
     env.storage()
-        .persis
+        .persistent()
+        .get(&DataKey::PauseExpiry)
+        .unwrap_or(0)
+}
 
-/* … truncated 1543 chars — edit only what you need near the top … */
+pub fn set_pause_expiry(env: &Env, expiry: u32) {
+    env.storage()
+        .persistent()
+        .set(&DataKey::PauseExpiry, &expiry);
+}
+
+pub fn get_pause_reason(env: &Env) -> Option<String> {
+    env.storage().persistent().get(&DataKey::PauseReason)
+}
+
+pub fn set_pause_reason(env: &Env, reason: &String) {
+    env.storage().persistent().set(&DataKey::PauseReason, reason);
+}
+
+/// Check whether the caller is authorized to pause/unpause.
+///
+/// The contract owner is always authorized. If a `PauseConfig` is set, its
+/// admin and any listed signers are also authorized.
+pub fn is_authorized_to_pause(env: &Env, caller: &Address) -> bool {
+    if let Some(owner) = env.storage().instance().get::<DataKey, Address>(&DataKey::Owner) {
+        if &owner == caller {
+            return true;
+        }
+    }
+
+    if let Some(config) = get_pause_config(env) {
+        if let Some(admin) = config.admin {
+            if &admin == caller {
+                return true;
+            }
+        }
+        for signer in config.signers.iter() {
+            if &signer == caller {
+                return true;
+            }
+        }
+    }
+
+    false
+}
 
 #[cfg(test)]
 mod tests {
@@ -280,21 +322,39 @@ mod tests {
     use soroban_sdk::testutils::Address as _;
 
     #[test]
-    fn get_admin_is_alias_for_get_owner() {
+    fn test_is_authorized_to_pause_owner() {
         let env = Env::default();
         let owner = Address::generate(&env);
+        let stranger = Address::generate(&env);
 
         set_owner(&env, &owner);
 
-        assert_eq!(get_admin(&env), get_owner(&env));
-        assert_eq!(get_admin(&env), owner);
+        assert!(is_authorized_to_pause(&env, &owner));
+        assert!(!is_authorized_to_pause(&env, &stranger));
     }
 
     #[test]
-    #[should_panic(expected = "Owner not set")]
-    fn get_admin_panics_when_owner_not_set() {
+    fn test_is_authorized_to_pause_config_admin_and_signers() {
         let env = Env::default();
+        let owner = Address::generate(&env);
+        let admin = Address::generate(&env);
+        let signer = Address::generate(&env);
+        let stranger = Address::generate(&env);
 
-        let _ = get_admin(&env);
+        set_owner(&env, &owner);
+
+        let mut signers = Vec::new(&env);
+        signers.push_back(signer.clone());
+        let config = PauseConfig {
+            admin: Some(admin.clone()),
+            signers,
+            required_signatures: 1,
+        };
+        set_pause_config(&env, &config);
+
+        assert!(is_authorized_to_pause(&env, &owner));
+        assert!(is_authorized_to_pause(&env, &admin));
+        assert!(is_authorized_to_pause(&env, &signer));
+        assert!(!is_authorized_to_pause(&env, &stranger));
     }
 }
