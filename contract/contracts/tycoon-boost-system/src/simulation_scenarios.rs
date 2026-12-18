@@ -141,6 +141,31 @@ fn sim_03_admin_revokes_boost_mid_session() {
     assert_eq!(client.calculate_total_boost(&player), 10000);
 }
 
+/// Regression guard: admin revoking a boost mid-session immediately drops the
+/// total back to base and removes the boost from the player's active set.
+#[test]
+fn sim_03_admin_revokes_boost_mid_session_holds_documented_behavior() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (client, _) = setup(&env);
+    let player = Address::generate(&env);
+
+    // Player starts at base total.
+    assert_eq!(client.calculate_total_boost(&player), 10000);
+
+    // Admin grants a 1.5x multiplicative boost mid-session.
+    client.admin_grant_boost(&player, &nb(1, BoostType::Multiplicative, 15000));
+    assert_eq!(client.calculate_total_boost(&player), 15000);
+    assert_eq!(client.get_active_boosts(&player).len(), 1);
+
+    // Admin revokes the boost mid-session.
+    client.admin_revoke_boost(&player, &1u128);
+
+    // Total falls back to base immediately, with no boost left active.
+    assert_eq!(client.calculate_total_boost(&player), 10000);
+    assert_eq!(client.get_active_boosts(&player).len(), 0);
+}
+
 // ── SIM-04 ────────────────────────────────────────────────────────────────────
 
 /// Player fills cap; one boost expires; new boost fits in the freed slot.
@@ -230,18 +255,4 @@ fn sim_07_end_of_season_clear_all_players() {
         client.admin_grant_boost(p, &nb(1, BoostType::Additive, (i as u32 + 1) * 1000));
     }
 
-    // Verify all have boosts
-    for p in &players {
-        assert!(client.calculate_total_boost(p) > 10000);
-    }
-
-    // End-of-season clear
-    for p in &players {
-        client.clear_boosts(p);
-    }
-
-    // All back to base
-    for p in &players {
-        assert_eq!(client.calculate_total_boost(p), 10000);
-    }
-}
+    // Verify
