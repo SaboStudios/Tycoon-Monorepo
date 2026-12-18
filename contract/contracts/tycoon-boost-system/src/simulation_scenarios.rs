@@ -79,6 +79,32 @@ fn sim_01_new_player_receives_admin_boost() {
     assert_eq!(client.calculate_total_boost(&player), 12000);
 }
 
+/// Holds SIM-01 to its documented behavior: a new player starts at base, an
+/// admin-granted boost is recorded as active, and calculate_total_boost reflects it.
+#[test]
+fn sim_01_holds_documented_behavior() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (client, _) = setup(&env);
+    let player = Address::generate(&env);
+
+    // New player starts at base with no active boosts.
+    assert_eq!(client.calculate_total_boost(&player), 10000);
+    assert_eq!(client.get_active_boosts(&player).len(), 0);
+
+    // Admin grants a +20% additive boost.
+    client.admin_grant_boost(&player, &nb(1, BoostType::Additive, 2000));
+
+    // The boost is recorded and calculate_total_boost reflects it.
+    let active = client.get_active_boosts(&player);
+    assert_eq!(active.len(), 1);
+    assert_eq!(active.get(0).unwrap().id, 1);
+    assert_eq!(client.calculate_total_boost(&player), 12000);
+
+    // The scenario function itself must also hold the documented behavior.
+    sim_01_new_player_receives_admin_boost();
+}
+
 // ── SIM-02 ────────────────────────────────────────────────────────────────────
 
 /// Boost expires mid-session; total falls back to base at next ledger.
