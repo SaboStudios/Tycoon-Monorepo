@@ -95,3 +95,6 @@ Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 <!-- handsoff-issue-2210 -->
 - #2210: Hold set_fee_config in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-2286 -->
+- #2286: Hold migrate in contract/contracts/tycoon-main-game/src/lib.rs to its documented behavior
