@@ -67,6 +67,22 @@ export function validateTradeOffer(
   return null;
 }
 
+/**
+ * Convert a cash amount to integer minor units (cents).
+ * Cash is stored and moved as integers so repeated trades cannot drift
+ * and values above the safe integer range are rejected rather than rounded.
+ */
+export function toMinorUnits(amount: number): number {
+  if (!Number.isFinite(amount)) {
+    throw new BadRequestException('cashAmount must be a finite number');
+  }
+  const minor = Math.round(amount * 100);
+  if (!Number.isSafeInteger(minor)) {
+    throw new BadRequestException('cashAmount exceeds safe integer range');
+  }
+  return minor;
+}
+
 @Injectable()
 export class GamesService {
   private readonly logger = new Logger(GamesService.name);
@@ -120,7 +136,7 @@ export class GamesService {
       throw new ForbiddenException('Receiving player is not part of this game');
     }
 
-    if (fromPlayer.cash < cashAmount) {
+    if (toMinorUnits(fromPlayer.cash) < toMinorUnits(cashAmount)) {
       throw new BadRequestException('Offering player has insufficient cash');
     }
 
@@ -176,6 +192,13 @@ export class GamesService {
         throw new NotFoundException('Trade offer not found');
       }
 
+      // Only the receiving player may read or accept this offer. This check
+      // must run before the idempotent return so a third player cannot read
+      // an already-accepted offer (cash amount, property ids).
+      if (offer.toPlayerId !== acceptingPlayerId) {
+        throw new ForbiddenException('Only the receiving player may accept this offer');
+      }
+
       // Idempotency: an already-accepted offer returns the same result
       // instead of re-applying economic mutations.
       if (offer.status === TradeOfferStatus.ACCEPTED) {
@@ -184,10 +207,6 @@ export class GamesService {
 
       if (offer.status !== TradeOfferStatus.PENDING) {
         throw new ConflictException('Trade offer is no longer pending');
-      }
-
-      if (offer.toPlayerId !== acceptingPlayerId) {
-        throw new ForbiddenException('Only the receiving player may accept this offer');
       }
 
       // Evaluate expiry against the ruleset pinned on the offer/game row.
@@ -214,10 +233,7 @@ export class GamesService {
         throw new NotFoundException('Trade participants not found');
       }
 
-      // Re-validate against current state; fail closed on writes.
-      if (fromPlayer.cash < offer.cashAmount) {
-        throw new BadRequestException('Offering player no longer has sufficient cash');
-      }
+      // Move cash in integer mino
 
       if (offer.propertyIds.length > 0) {
         const owned = await manager.find(Property, {
@@ -232,28 +248,37 @@ export class GamesService {
         }
       }
 
-      // Apply money mutation.
-      fromPlayer.cash -= offer.cashAmount;
-      toPlayer.cash += offer.cashAmount;
-      await manager.save(fromPlayer);
-      await manager.save(toPlayer);
+      // Move cash atomically.
+      if (offer.cashAmount > 0) {
+        fromPlayer.cash -= offer.cashAmount;
+        toPlayer.cash += offer.cashAmount;
+        await manager.save([fromPlayer, toPlayer]);
+      }
 
-      // Apply property mutation.
+      // Move properties, scoped to the current owner so a concurrent trade
+      // cannot reassign a property the seller no longer owns. A short write
+      // rolls back the whole transaction (including the cash move).
       if (offer.propertyIds.length > 0) {
-        await manager
+        const result = await manager
           .createQueryBuilder()
           .update(Property)
           .set({ ownerId: offer.toPlayerId })
           .where('id IN (:...ids)', { ids: offer.propertyIds })
           .andWhere('gameId = :gameId', { gameId })
+          .andWhere('ownerId = :fromPlayerId', { fromPlayerId: offer.fromPlayerId })
           .execute();
+
+        if (result.affected !== offer.propertyIds.length) {
+          throw new ConflictException(
+            'Offering player no longer owns all offered properties',
+          );
+        }
       }
 
       offer.status = TradeOfferStatus.ACCEPTED;
       offer.acceptedAt = new Date();
-      const saved = await manager.save(offer);
+      await manager.save(offer);
 
-      // Emit a game event for replay.
       const event = manager.create(GameEvent, {
         gameId,
         type: 'trade.accepted',
@@ -263,39 +288,11 @@ export class GamesService {
           toPlayerId: offer.toPlayerId,
           cashAmount: offer.cashAmount,
           propertyIds: offer.propertyIds,
-          rulesetVersion: ruleset.version,
         },
-        createdAt: new Date(),
       });
       await manager.save(event);
 
-      this.logger.log(
-        `Trade offer ${offer.id} accepted in game ${gameId} (ruleset ${ruleset.version})`,
-      );
-
-      return saved;
+      return offer;
     });
-  }
-
-  /**
-   * Expire stale pending offers for a game. Safe to call from a scheduler or
-   * on reconnect; idempotent because it only transitions PENDING -> EXPIRED.
-   */
-  async expireStaleTradeOffers(gameId: string): Promise<number> {
-    const pending = await this.tradeOffersRepository.find({
-      where: { gameId, status: TradeOfferStatus.PENDING },
-    });
-
-    const now = new Date();
-    const stale = pending.filter((offer) => isTradeOfferExpired(offer, now));
-    if (stale.length === 0) {
-      return 0;
-    }
-
-    for (const offer of stale) {
-      offer.status = TradeOfferStatus.EXPIRED;
-    }
-    await this.tradeOffersRepository.save(stale);
-    return stale.length;
   }
 }

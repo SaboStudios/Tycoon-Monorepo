@@ -1,52 +1,58 @@
-"use client";
+'use client';
 
-import "@near-wallet-selector/modal-ui/styles.css";
-
-import React, {
+import {
   createContext,
   useCallback,
   useContext,
   useEffect,
-  useMemo,
   useRef,
   useState,
-} from "react";
-import { toast } from "react-toastify";
-import type {
-  Action,
-  FinalExecutionOutcome,
-  WalletSelector,
-} from "@near-wallet-selector/core";
-import type { WalletSelectorModal } from "@near-wallet-selector/modal-ui";
-import {
-  DEFAULT_FUNCTION_CALL_GAS,
-  getNearContractId,
-  getNearNetworkId,
-} from "@/lib/near/config";
-import {
-  isLikelyUserRejectedError,
-  nearErrorMessage,
-  NEAR_SIGNATURE_REJECTED_MESSAGE,
-} from "@/lib/near/errors";
-import {
-  getTransactionHashFromOutcome,
-  isFinalExecutionSuccess,
-} from "@/lib/near/execution";
-import { getExplorerTransactionUrl } from "@/lib/near/explorer";
-import type { NearTxRecord } from "@/lib/near/types";
+  type ReactNode,
+} from 'react';
+import type { NetworkId, WalletSelector } from '@near-wallet-selector/core';
+import { setupWalletSelector } from '@near-wallet-selector/core';
+import { setupModal, type WalletSelectorModal } from '@near-wallet-selector/modal-ui';
+import { setupMyNearWallet } from '@near-wallet-selector/my-near-wallet';
 
-export interface CallContractMethodParams {
-  contractId: string;
-  methodName: string;
-  args: object;
-  gas?: bigint;
-  deposit?: bigint;
+import { DEFAULT_FUNCTION_CALL_GAS, getNearContractId, getNearNetworkId } from '../../lib/near/config';
+import { isLikelyUserRejectedError, nearErrorMessage } from '../../lib/near/errors';
+import { getTransactionHashFromOutcome, isFinalExecutionSuccess } from '../../lib/near/execution';
+import { getExplorerTransactionUrl } from '../../lib/near/explorer';
+import type { NearTxRecord } from '../../lib/near/types';
+
+/**
+ * Thrown by `callContractMethod` when the wallet/user declines to sign. Kept
+ * as a distinct error class (rather than a generic Error) so callers such as
+ * the join form can map it to the `wallet_rejected` UI code instead of a
+ * generic failure, and never send the user to an "install a wallet" link on
+ * a rejection they already approved from an installed wallet.
+ */
+export class NearWalletRejectedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'NearWalletRejectedError';
+  }
+}
+
+/**
+ * Thrown by `connect()` / `callContractMethod` when no wallet selector is
+ * available yet (selector failed to initialize, or no wallet module could be
+ * used). Distinct from a rejection: this is "nothing to approve", not "the
+ * user said no".
+ */
+export class NearWalletNotInstalledError extends Error {
+  constructor(
+    message = 'No NEAR wallet is available. Install or set up a NEAR wallet to continue.',
+  ) {
+    super(message);
+    this.name = 'NearWalletNotInstalledError';
+  }
 }
 
 export interface NearWalletContextValue {
   ready: boolean;
   initError: string | null;
-  networkId: ReturnType<typeof getNearNetworkId>;
+  networkId: NetworkId;
   contractId: string;
   accountId: string | null;
   accounts: string[];
@@ -54,19 +60,34 @@ export interface NearWalletContextValue {
   connect: () => void;
   disconnect: () => Promise<void>;
   callContractMethod: (
-    params: CallContractMethodParams,
-  ) => Promise<FinalExecutionOutcome | void>;
+    methodName: string,
+    args?: Record<string, unknown>,
+    depositYocto?: string,
+  ) => Promise<NearTxRecord>;
   clearTransactions: () => void;
 }
 
-const NearWalletContext = createContext<NearWalletContextValue | null>(null);
+export const NearWalletContext = createContext<NearWalletContextValue | null>(null);
 
-export function NearWalletProvider({ children }: { children: React.ReactNode }) {
-  const networkId = useMemo(() => getNearNetworkId(), []);
-  const contractId = useMemo(
-    () => getNearContractId(networkId),
-    [networkId],
-  );
+export function useNearWallet(): NearWalletContextValue {
+  const ctx = useContext(NearWalletContext);
+  if (!ctx) {
+    throw new Error('useNearWallet must be used within NearWalletProvider');
+  }
+  return ctx;
+}
+
+export interface NearWalletProviderProps {
+  children: ReactNode;
+}
+
+function makeTxId(methodName: string): string {
+  return `${methodName}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function NearWalletProvider({ children }: NearWalletProviderProps) {
+  const networkId = getNearNetworkId();
+  const contractId = getNearContractId(networkId);
 
   const [ready, setReady] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
@@ -77,74 +98,69 @@ export function NearWalletProvider({ children }: { children: React.ReactNode }) 
   const selectorRef = useRef<WalletSelector | null>(null);
   const modalRef = useRef<WalletSelectorModal | null>(null);
 
-  const syncAccounts = useCallback((selector: WalletSelector) => {
-    const s = selector.store.getState();
-    const active = s.accounts.find((a) => a.active);
-    setAccountId(active?.accountId ?? null);
-    setAccounts(s.accounts.map((a) => a.accountId));
-  }, []);
-
   useEffect(() => {
     let cancelled = false;
-    let subscription: { unsubscribe: () => void } | undefined;
+    let unsubscribe: (() => void) | undefined;
 
-    void (async () => {
+    async function init() {
       try {
-        const [{ setupWalletSelector }, { setupModal }, { setupMyNearWallet }] =
-          await Promise.all([
-            import("@near-wallet-selector/core"),
-            import("@near-wallet-selector/modal-ui"),
-            import("@near-wallet-selector/my-near-wallet"),
-          ]);
-
         const selector = await setupWalletSelector({
           network: networkId,
           modules: [setupMyNearWallet()],
         });
-
         if (cancelled) return;
 
-        const modal = setupModal(selector, {
-          contractId,
-          theme: "dark",
-          description:
-            "Connect a NEAR wallet (testnet or mainnet) for on-chain actions.",
-        });
-
         selectorRef.current = selector;
-        modalRef.current = modal;
-        syncAccounts(selector);
+        modalRef.current = setupModal(selector, { contractId });
 
-        subscription = selector.store.observable.subscribe(() => {
-          syncAccounts(selector);
+        const subscription = selector.store.observable.subscribe((state: { accounts: Array<{ accountId: string }> }) => {
+          const activeAccounts = state.accounts.map((account) => account.accountId);
+          setAccounts(activeAccounts);
+          setAccountId(activeAccounts[0] ?? null);
         });
+        unsubscribe = () => subscription.unsubscribe();
 
+        const initialState = selector.store.getState();
+        const initialAccounts = initialState.accounts.map((account: { accountId: string }) => account.accountId);
+        setAccounts(initialAccounts);
+        setAccountId(initialAccounts[0] ?? null);
         setReady(true);
-      } catch (e) {
-        console.error(e);
-        setInitError(nearErrorMessage(e));
+      } catch (error) {
+        if (cancelled) return;
+        setInitError(
+          error instanceof Error ? error.message : 'Preparing NEAR wallet support failed.',
+        );
+        setReady(false);
       }
-    })();
+    }
+
+    void init();
 
     return () => {
       cancelled = true;
-      subscription?.unsubscribe();
+      unsubscribe?.();
     };
-  }, [contractId, networkId, syncAccounts]);
+    // Network/contract only change across reloads in practice; re-running
+    // this effect on every render would tear down the selector pointlessly.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const connect = useCallback(() => {
-    modalRef.current?.show();
+    const modal = modalRef.current;
+    if (!modal) {
+      setInitError('Preparing NEAR wallet support. Try again in a moment.');
+      return;
+    }
+    modal.show();
   }, []);
 
   const disconnect = useCallback(async () => {
     const selector = selectorRef.current;
     if (!selector) return;
-    try {
-      const wallet = await selector.wallet();
-      await wallet.signOut();
-    } catch (e) {
-      toast.error(nearErrorMessage(e));
-    }
+    const wallet = await selector.wallet().catch(() => null);
+    await wallet?.signOut().catch(() => undefined);
+    setAccountId(null);
+    setAccounts([]);
   }, []);
 
   const clearTransactions = useCallback(() => {
@@ -152,157 +168,101 @@ export function NearWalletProvider({ children }: { children: React.ReactNode }) 
   }, []);
 
   const callContractMethod = useCallback(
-    async (params: CallContractMethodParams) => {
+    async (
+      methodName: string,
+      args: Record<string, unknown> = {},
+      depositYocto = '0',
+    ): Promise<NearTxRecord> => {
+      const pendingRecord: NearTxRecord = {
+        id: makeTxId(methodName),
+        phase: 'pending',
+        methodName,
+        contractId,
+      };
+      // Only the latest transaction is ever displayed.
+      setTransactions([pendingRecord]);
+
       const selector = selectorRef.current;
       if (!selector) {
-        toast.error("NEAR wallet is not ready yet.");
-        throw new Error("NEAR wallet is not ready");
+        const message = 'No NEAR wallet is available. Install or set up a NEAR wallet to continue.';
+        setTransactions([{ ...pendingRecord, phase: 'failed', errorMessage: message }]);
+        throw new NearWalletNotInstalledError(message);
       }
 
-      const id = crypto.randomUUID();
-      const pending: NearTxRecord = {
-        id,
-        phase: "pending",
-        methodName: params.methodName,
-        contractId: params.contractId,
-      };
-      setTransactions((prev) => [pending, ...prev].slice(0, 8));
+      let wallet;
+      try {
+        wallet = await selector.wallet();
+      } catch (error) {
+        const message = 'No NEAR wallet is available. Install or set up a NEAR wallet to continue.';
+        setTransactions([{ ...pendingRecord, phase: 'failed', errorMessage: message }]);
+        throw new NearWalletNotInstalledError(message);
+      }
 
       try {
-        const wallet = await selector.wallet();
-        const signerId =
-          accountId ?? (await wallet.getAccounts())[0]?.accountId;
-        if (!signerId) {
-          throw new Error("Connect a NEAR wallet first.");
-        }
-
-        const gas = params.gas ?? DEFAULT_FUNCTION_CALL_GAS;
-        const deposit = params.deposit ?? BigInt(0);
-
-        const actions: Action[] = [
-          {
-            type: "FunctionCall",
-            params: {
-              methodName: params.methodName,
-              args: params.args,
-              gas: gas.toString(),
-              deposit: deposit.toString(),
-            },
-          },
-        ];
-
         const outcome = await wallet.signAndSendTransaction({
-          signerId,
-          receiverId: params.contractId,
-          actions,
+          receiverId: contractId,
+          actions: [
+            {
+              type: 'FunctionCall',
+              params: {
+                methodName,
+                args,
+                gas: DEFAULT_FUNCTION_CALL_GAS.toString(),
+                deposit: depositYocto,
+              },
+            },
+          ],
         });
 
-        if (outcome === undefined || outcome === null) {
-          setTransactions((prev) =>
-            prev.map((t) =>
-              t.id === id
-                ? {
-                    ...t,
-                    phase: "failed",
-                    errorMessage:
-                      "No transaction result returned. If your wallet opened a new tab, finish there and try again.",
-                  }
-                : t,
-            ),
-          );
-          return;
+        if (!outcome || !isFinalExecutionSuccess(outcome)) {
+          const message = 'The transaction did not complete.';
+          const record: NearTxRecord = { ...pendingRecord, phase: 'failed', errorMessage: message };
+          setTransactions([record]);
+          return record;
         }
 
         const hash = getTransactionHashFromOutcome(outcome);
-        const success = isFinalExecutionSuccess(outcome);
-        const explorerUrl = hash
-          ? getExplorerTransactionUrl(networkId, hash)
-          : undefined;
+        const explorerUrl = getExplorerTransactionUrl(networkId, hash);
+        const record: NearTxRecord = {
+          ...pendingRecord,
+          phase: 'confirmed',
+          hash,
+          explorerUrl,
+        };
+        setTransactions([record]);
+        return record;
+      } catch (error) {
+        const message = nearErrorMessage(error);
+        setTransactions([{ ...pendingRecord, phase: 'failed', errorMessage: message }]);
 
-        setTransactions((prev) =>
-          prev.map((t) =>
-            t.id === id
-              ? {
-                  ...t,
-                  phase: success ? "confirmed" : "failed",
-                  hash,
-                  explorerUrl,
-                  errorMessage: success
-                    ? undefined
-                    : "The transaction was included but reported a failure on-chain.",
-                }
-              : t,
-          ),
-        );
-
-        return outcome;
-      } catch (e) {
-        const msg = nearErrorMessage(e);
-        if (isLikelyUserRejectedError(e)) {
-          toast.error(NEAR_SIGNATURE_REJECTED_MESSAGE);
-        } else {
-          toast.error(msg);
+        if (isLikelyUserRejectedError(error)) {
+          // A rejection is not "no wallet" — never collapse this into the
+          // not-installed error so the UI doesn't send an already-connected
+          // user to an install link after they just declined to sign.
+          throw new NearWalletRejectedError(message);
         }
-        setTransactions((prev) =>
-          prev.map((t) =>
-            t.id === id
-              ? {
-                  ...t,
-                  phase: "failed",
-                  errorMessage: msg,
-                }
-              : t,
-          ),
-        );
-        throw e;
+
+        throw error instanceof Error ? error : new Error(message);
       }
     },
-    [accountId, networkId],
+    [contractId, networkId],
   );
 
-  const value = useMemo<NearWalletContextValue>(
-    () => ({
-      ready,
-      initError,
-      networkId,
-      contractId,
-      accountId,
-      accounts,
-      transactions,
-      connect,
-      disconnect,
-      callContractMethod,
-      clearTransactions,
-    }),
-    [
-      ready,
-      initError,
-      networkId,
-      contractId,
-      accountId,
-      accounts,
-      transactions,
-      connect,
-      disconnect,
-      callContractMethod,
-      clearTransactions,
-    ],
-  );
+  const value: NearWalletContextValue = {
+    ready,
+    initError,
+    networkId,
+    contractId,
+    accountId,
+    accounts,
+    transactions,
+    connect,
+    disconnect,
+    callContractMethod,
+    clearTransactions,
+  };
 
-  return (
-    <NearWalletContext.Provider value={value}>
-      {children}
-    </NearWalletContext.Provider>
-  );
+  return <NearWalletContext.Provider value={value}>{children}</NearWalletContext.Provider>;
 }
 
-export function useNearWallet(): NearWalletContextValue {
-  const ctx = useContext(NearWalletContext);
-  if (!ctx) {
-    throw new Error("useNearWallet must be used within NearWalletProvider");
-  }
-  return ctx;
-}
-
-/** For tests: render with a custom provider value without initializing wallets. */
-export { NearWalletContext };
+export default NearWalletProvider;

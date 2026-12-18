@@ -307,12 +307,20 @@ impl TycoonCollectibles {
         // Handle fee distribution
         if let Some(fee_config) = get_fee_config(&env) {
             let split = tycoon_lib::fees::calculate_fee_split(price as u128, &fee_config);
-            
+
             if split.platform_amount > 0 {
-                token_client.transfer(&buyer, &fee_config.platform_address, &(split.platform_amount as i128));
+                token_client.transfer(
+                    &buyer,
+                    &fee_config.platform_address,
+                    &(split.platform_amount as i128),
+                );
             }
             if split.pool_amount > 0 {
-                token_client.transfer(&buyer, &fee_config.pool_address, &(split.pool_amount as i128));
+                token_client.transfer(
+                    &buyer,
+                    &fee_config.pool_address,
+                    &(split.pool_amount as i128),
+                );
             }
             if split.creator_amount > 0 {
                 // For shop sales, "creator" could be a specific account or just added back to shop balance.

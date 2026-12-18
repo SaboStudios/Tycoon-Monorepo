@@ -56,6 +56,12 @@ form-action 'self'
 
 - **API**: `https://api.example.com` (update with actual API domain)
 - **Backend / shop-api**: add the deployed backend and shop-api origins to `connect-src`
+- **Backend / shop-api WebSocket (development only)**: `apiHosts()` in `frontend/middleware.ts`
+  derives the WebSocket origin from each HTTP API origin (`http://` → `ws://`, `https://` → `wss://`)
+  — e.g. `NEXT_PUBLIC_BACKEND_URL=http://localhost:4000` adds both `http://localhost:4000` and
+  `ws://localhost:4000` to `connect-src`. The hardcoded `localhost:3001` / `localhost:3002` pair is
+  only a fallback used when `NEXT_PUBLIC_BACKEND_URL` / `NEXT_PUBLIC_SHOP_API_URL` are unset, and
+  only outside production — production never adds localhost origins.
 - **NEAR wallet**: `https://wallet.testnet.near.org`, `https://wallet.mainnet.near.org`
 - **NEAR RPC**: `https://rpc.testnet.near.org`, `https://rpc.mainnet.near.org`
 - **NEAR helper**: `https://helper.testnet.near.org`, `https://helper.mainnet.near.org`
