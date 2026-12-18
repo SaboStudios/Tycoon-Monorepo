@@ -389,6 +389,148 @@ impl TycoonRewardSystem {
             .instance()
             .get(&DataKey::UsdcToken)
             .expect("Not initialized");
+
+        if token != tyc_token && token != usdc_token {
+            panic!("Invalid token: not in allowlist");
+        }
+
+        let token_client = soroban_sdk::token::Client::new(&e, &token);
+        let contract_address = e.current_contract_address();
+        let balance = token_client.balance(&contract_address);
+
+        if balance < amount as i128 {
+            panic!("Insufficient contract balance");
+        }
+
+        token_client.transfer(&contract_address, &to, &(amount as i128));
+
+        #[allow(deprecated)]
+        e.events()
+            .publish((symbol_short!("Withdraw"), token.clone(), to), amount);
+    }
+
+    pub fn get_balance(e: Env, owner: Address, token_id: u128) -> u64 {
+        Self::balance_of(&e, owner, token_id)
+    }
+
+    /// Get the number of distinct voucher tokens owned by an address
+    pub fn owned_token_count(e: Env, owner: Address) -> u32 {
+        e.storage()
+            .persistent()
+            .get(&DataKey::OwnedTokenCount(owner))
+            .unwrap_or(0)
+    }
+
+    /// Transfer vouchers from one address to another
+    pub fn transfer(e: Env, from: Address, to: Address, token_id: u128, amount: u64) {
+        from.require_auth();
+
+        let paused: bool = e
+            .storage()
+            .persistent()
+            .get(&DataKey::Paused)
+            .unwrap_or(false);
+        if paused {
+            panic!("Contract is paused");
+        }
+
+        Self::_burn(&e, from.clone(), token_id, amount);
+        Self::_mint(&e, to.clone(), token_id, amount);
+
+        #[allow(deprecated)]
+        e.events()
+            .publish((symbol_short!("Transfer"), from, to, token_id), amount);
+    }
+}
+
+impl TycoonRewardSystem {
+    fn _mint(e: &Env, to: Address, token_id: u128, amount: u64) {
+        if amount == 0 {
+            return;
+        }
+        let key = DataKey::Balance(to.clone(), token_id);
+        let current_balance: u64 = e.storage().persistent().get(&key).unwrap_or(0);
+
+        let new_balance = current_balance
+            .checked_add(amount)
+            .expect("Balance overflow");
+
+        e.storage().persistent().set(&key, &new_balance);
+
+        if current_balance == 0 {
+            let count_key = DataKey::OwnedTokenCount(to.clone());
+            let current_count: u32 = e.storage().persistent().get(&count_key).unwrap_or(0);
+            e.storage()
+                .persistent()
+                .set(&count_key, &(current_count + 1));
+        }
+
+        #[allow(deprecated)]
+        e.events()
+            .publish((symbol_short!("Mint"), to, token_id), amount);
+    }
+
+    fn _burn(e: &Env, from: Address, token_id: u128, amount: u64) {
+        if amount == 0 {
+            return;
+        }
+        let key = DataKey::Balance(from.clone(), token_id);
+        let current_balance: u64 = e.storage().persistent().get(&key).unwrap_or(0);
+
+        if current_balance < amount {
+            panic!("Insufficient balance");
+        }
+
+        let new_balance = current_balance - amount;
+        if new_balance == 0 {
+            e.storage().persistent().remove(&key);
+        } else {
+            e.storage().persistent().set(&key, &new_balance);
+        }
+
+        if current_balance > 0 && new_balance == 0 {
+            let count_key = DataKey::OwnedTokenCount(from.clone());
+            let current_count: u32 = e.storage().persistent().get(&count_key).unwrap_or(0);
+            if current_count > 0 {
+                let updated_count = current_count - 1;
+                if updated_count == 0 {
+                    e.storage().persistent().remove(&count_key);
+                } else {
+                    e.storage().persistent().set(&count_key, &updated_count);
+                }
+            }
+        }
+
+        #[allow(deprecated)]
+        e.events()
+            .publish((symbol_short!("Burn"), from, token_id), amount);
+    }
+
+    fn balance_of(e: &Env, owner: Address, token_id: u128) -> u64 {
+        let key = DataKey::Balance(owner, token_id);
+        e.storage().persistent().get(&key).unwrap_or(0)
+    }
+}
+
+#[contractimpl]
+impl TycoonRewardSystem {
+    pub fn test_mint(e: Env, to: Address, token_id: u128, amount: u64) {
+        Self::_mint(&e, to, token_id, amount);
+    }
+
+    pub fn test_burn(e: Env, from: Address, token_id: u128, amount: u64) {
+        Self::_burn(&e, from, token_id, amount);
+    }
+}
+
+#[cfg(test)]
+mod test;
+
+#[cfg(test)]
+mod overflow_rounding_tests;
+
+#[cfg(test)]
+mod transfer_tests;
         let _ = (tyc_token, usdc_token);
 
         // Reject withdrawals that would underfund outstanding vouchers
