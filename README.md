@@ -95,3 +95,6 @@ Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 <!-- handsoff-issue-2210 -->
 - #2210: Hold set_fee_config in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-2276 -->
+- #2276: Hold only_admin_can_add_boost in contract/contracts/tycoon-boost-system/src/security_review_tests.rs to its documented behavior
