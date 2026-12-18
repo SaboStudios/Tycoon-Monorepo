@@ -270,57 +270,31 @@ pub fn set_paused_at(env: &Env, timestamp: u64) {
 
 pub fn get_pause_expiry(env: &Env) -> u32 {
     env.storage()
-        .persistent()
-        .get(&DataKey::PauseExpiry)
-        .unwrap_or(0)
-}
+        .persis
 
-pub fn set_pause_expiry(env: &Env, expiry: u32) {
-    env.storage()
-        .persistent()
-        .set(&DataKey::PauseExpiry, &expiry);
-}
+/* … truncated 1543 chars — edit only what you need near the top … */
 
-pub fn get_pause_reason(env: &Env) -> Option<Symbol> {
-    env.storage().persistent().get(&DataKey::PauseReason)
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use soroban_sdk::testutils::Address as _;
 
-pub fn set_pause_reason(env: &Env, reason: &Symbol) {
-    env.storage()
-        .persistent()
-        .set(&DataKey::PauseReason, reason);
-}
+    #[test]
+    fn get_admin_is_alias_for_get_owner() {
+        let env = Env::default();
+        let owner = Address::generate(&env);
 
-// ============================================================
-// Pause authorization
-// ============================================================
+        set_owner(&env, &owner);
 
-/// Returns true when `caller` is authorized to pause/unpause the contract.
-///
-/// The admin is always authorized. A non-admin caller is only authorized
-/// when the configured threshold is exactly 1 and the caller is a listed
-/// signer. Thresholds greater than 1 require a real multisig flow that is
-/// not yet implemented, so a single signer cannot satisfy them.
-pub fn is_authorized_to_pause(env: &Env, caller: &Address) -> bool {
-    if let Some(admin) = env
-        .storage()
-        .instance()
-        .get::<DataKey, Address>(&DataKey::Owner)
-    {
-        if &admin == caller {
-            return true;
-        }
+        assert_eq!(get_admin(&env), get_owner(&env));
+        assert_eq!(get_admin(&env), owner);
     }
 
-    let config = match get_pause_config(env) {
-        Some(c) => c,
-        None => return false,
-    };
+    #[test]
+    #[should_panic(expected = "Owner not set")]
+    fn get_admin_panics_when_owner_not_set() {
+        let env = Env::default();
 
-    // A single signer can only satisfy a threshold of exactly 1.
-    if config.required_signatures != 1 {
-        return false;
+        let _ = get_admin(&env);
     }
-
-    config.signers.iter().any(|s| &s == caller)
 }
