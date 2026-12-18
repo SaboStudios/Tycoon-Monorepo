@@ -1,8 +1,8 @@
+use crate::errors::CollectibleError;
 use crate::storage::{
     get_owned_tokens_vec, get_token_index, remove_token_index, set_owned_tokens_vec,
     set_token_index,
 };
-use crate::errors::CollectibleError;
 use soroban_sdk::{Address, Env, Vec};
 
 // Maximum page size for pagination to stay within gas limits
@@ -104,7 +104,7 @@ pub fn tokens_of_owner_page(
     let tokens = get_owned_tokens_vec(env, owner);
     let total_tokens = tokens.len();
     let start_index = page * page_size;
-    
+
     // Check if page is out of bounds
     if start_index >= total_tokens {
         return Ok(Vec::new(env)); // Return empty vec for out of bounds pages
@@ -112,13 +112,13 @@ pub fn tokens_of_owner_page(
 
     let end_index = (start_index + page_size).min(total_tokens);
     let mut result = Vec::new(env);
-    
+
     for i in start_index..end_index {
         if let Some(token_id) = tokens.get(i) {
             result.push_back(token_id);
         }
     }
-    
+
     Ok(result)
 }
 
@@ -141,7 +141,7 @@ pub fn iterate_owned_tokens(
 
     let tokens = get_owned_tokens_vec(env, owner);
     let total_tokens = tokens.len();
-    
+
     // Check if start_index is out of bounds
     if start_index >= total_tokens {
         return Ok((Vec::new(env), false)); // No more tokens
@@ -150,16 +150,73 @@ pub fn iterate_owned_tokens(
     let end_index = (start_index + batch_size).min(total_tokens);
     let mut result = Vec::new(env);
     let has_more = end_index < total_tokens;
-    
+
     for i in start_index..end_index {
         if let Some(token_id) = tokens.get(i) {
             result.push_back(token_id);
         }
     }
-    
+
     Ok((result, has_more))
 }
 
 // Re-export for backward compatibility
 pub use _add_token_to_enumeration as add_token_to_owner;
 pub use _remove_token_from_enumeration as remove_token_from_owner;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use soroban_sdk::testutils::Address as _;
+
+    fn setup_owner_with_tokens(env: &Env, count: u128) -> Address {
+        let owner = Address::generate(env);
+        for i in 0..count {
+            _add_token_to_enumeration(env, &owner, i);
+        }
+        owner
+    }
+
+    #[test]
+    fn test_tokens_of_owner_page_returns_page_slice() {
+        let env = Env::default();
+        let owner = setup_owner_with_tokens(&env, 5);
+
+        let page0 = tokens_of_owner_page(&env, &owner, 0, 2).unwrap();
+        assert_eq!(page0.len(), 2);
+        assert_eq!(page0.get(0), Some(0));
+        assert_eq!(page0.get(1), Some(1));
+
+        let page1 = tokens_of_owner_page(&env, &owner, 1, 2).unwrap();
+        assert_eq!(page1.len(), 2);
+        assert_eq!(page1.get(0), Some(2));
+        assert_eq!(page1.get(1), Some(3));
+
+        // Last partial page
+        let page2 = tokens_of_owner_page(&env, &owner, 2, 2).unwrap();
+        assert_eq!(page2.len(), 1);
+        assert_eq!(page2.get(0), Some(4));
+
+        // Out of bounds page returns empty vec
+        let page3 = tokens_of_owner_page(&env, &owner, 3, 2).unwrap();
+        assert_eq!(page3.len(), 0);
+    }
+
+    #[test]
+    fn test_tokens_of_owner_page_enforces_max_page_size() {
+        let env = Env::default();
+        let owner = setup_owner_with_tokens(&env, 3);
+
+        // Page size at the limit is allowed
+        let ok = tokens_of_owner_page(&env, &owner, 0, MAX_PAGE_SIZE);
+        assert!(ok.is_ok());
+
+        // Page size above the limit is rejected
+        let too_big = tokens_of_owner_page(&env, &owner, 0, MAX_PAGE_SIZE + 1);
+        assert_eq!(too_big, Err(CollectibleError::InvalidPageSize));
+
+        // Zero page size is rejected
+        let zero = tokens_of_owner_page(&env, &owner, 0, 0);
+        assert_eq!(zero, Err(CollectibleError::InvalidPageSize));
+    }
+}

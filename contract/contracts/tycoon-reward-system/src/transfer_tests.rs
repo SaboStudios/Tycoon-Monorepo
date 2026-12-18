@@ -188,6 +188,9 @@ fn get_backend_minter_none_after_clear() {
     h.client.set_backend_minter(&h.admin, &minter);
     assert_eq!(h.client.get_backend_minter(), Some(minter));
     h.client.clear_backend_minter(&h.admin);
+    h.client.set_backend_minter(&minter);
+    assert_eq!(h.client.get_backend_minter(), Some(minter));
+    h.client.clear_backend_minter();
     assert_eq!(h.client.get_backend_minter(), None);
 }
 
