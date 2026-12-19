@@ -169,6 +169,9 @@ mod tests {
     #[test]
     fn admin_grant_affects_total_boost_calculation() {
         let f = Fixture::new();
+        // Baseline: no boosts applied.
+        assert_eq!(f.boost_system.calculate_total_boost(&f.player_a), 10000);
+
         // +50% additive
         f.boost_system
             .admin_grant_boost(&f.player_a, &nb(1, BoostType::Additive, 5000, 0));
