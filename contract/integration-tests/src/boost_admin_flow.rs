@@ -72,6 +72,11 @@ mod tests {
     fn fixture_boost_system_is_initialized() {
         let f = Fixture::new();
         assert_eq!(f.boost_system.admin(), f.admin);
+
+        // Admin from fixture can perform an admin action, confirming initialization.
+        f.boost_system
+            .admin_grant_boost(&f.player_a, &nb(1, BoostType::Additive, 1000, 0));
+        assert_eq!(f.boost_system.get_active_boosts(&f.player_a).len(), 1);
     }
 
     // ── admin_grant_boost ─────────────────────────────────────────────────────
