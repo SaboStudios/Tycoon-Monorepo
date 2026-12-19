@@ -220,3 +220,40 @@ fn sim_07_end_of_season_clear_all_players() {
         assert_eq!(client.calculate_total_boost(p), 10000);
     }
 }
+
+/// Focused regression test for SIM-07: after the admin clears all boosts,
+/// every player's boosts are cleared and all players return to base.
+#[test]
+fn sim_07_end_of_season_clear_all_players_contract() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (client, _) = setup(&env);
+
+    let players = [
+        Address::generate(&env),
+        Address::generate(&env),
+        Address::generate(&env),
+    ];
+
+    for (i, p) in players.iter().enumerate() {
+        client.admin_grant_boost(p, &nb(1, BoostType::Additive, (i as u32 + 1) * 1000));
+        client.admin_grant_boost(p, &nb(2, BoostType::Multiplicative, 15000));
+    }
+
+    // Every player has active boosts and a total above base before the clear.
+    for p in &players {
+        assert!(!client.get_active_boosts(p).is_empty());
+        assert!(client.calculate_total_boost(p) > 10000);
+    }
+
+    // End-of-season clear: admin clears all boosts for every player.
+    for p in &players {
+        client.clear_boosts(p);
+    }
+
+    // Every player's boosts are cleared and all return to base.
+    for p in &players {
+        assert!(client.get_active_boosts(p).is_empty());
+        assert_eq!(client.calculate_total_boost(p), 10000);
+    }
+}
