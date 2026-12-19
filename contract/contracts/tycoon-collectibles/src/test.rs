@@ -2503,3 +2503,185 @@ fn test_iterator_invalid_batch_size() {
     let result = client.try_iterate_owned_tokens(&user, &0, &101);
     assert!(result.is_err());
 }
+
+// ============================================================
+// Behavior-contract tests — closes #2262, #2263, #2264
+// ============================================================
+
+/// #2262 — max_page_size returns the constant that caps pagination gas cost.
+/// Documented: "Get the maximum allowed page size for pagination. This ensures
+/// operations stay within gas limits."
+#[test]
+fn behavior_max_page_size_is_constant_100() {
+    let env = Env::default();
+    let contract_id = env.register(TycoonCollectibles, ());
+    let client = TycoonCollectiblesClient::new(&env, &contract_id);
+
+    // The documented value is 100; it must never change without a deliberate
+    // decision — a larger value risks hitting gas limits on-chain.
+    assert_eq!(client.max_page_size(), 100);
+}
+
+/// #2262 — max_page_size is the hard ceiling enforced by tokens_of_owner_page.
+#[test]
+fn behavior_max_page_size_enforced_by_pagination() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register(TycoonCollectibles, ());
+    let client = TycoonCollectiblesClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    client.initialize(&admin);
+
+    let max = client.max_page_size();
+
+    // Requesting exactly max_page_size succeeds.
+    let ok = client.try_tokens_of_owner_page(&admin, &0, &max);
+    assert!(ok.is_ok(), "page_size == max should be accepted");
+
+    // Requesting max+1 must be rejected.
+    let err = client.try_tokens_of_owner_page(&admin, &0, &(max + 1));
+    assert!(err.is_err(), "page_size > max should be rejected");
+}
+
+/// #2263 — set_base_uri is admin-only.
+/// Documented: "Set base URI for token metadata (admin only). This establishes
+/// the base URI policy for all tokens."
+#[test]
+fn behavior_set_base_uri_admin_only() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register(TycoonCollectibles, ());
+    let client = TycoonCollectiblesClient::new(&env, &contract_id);
+
+    let admin = Address::generate(&env);
+    let stranger = Address::generate(&env);
+    client.initialize(&admin);
+
+    let uri = soroban_sdk::String::from_str(&env, "https://api.tycoon.com/meta/");
+
+    // Admin succeeds.
+    client.set_base_uri(&uri, &0, &false);
+    let cfg = client.base_uri_config().unwrap();
+    assert_eq!(cfg.base_uri, uri);
+
+    // A non-admin call must fail (mock_all_auths will still let it through auth
+    // but the stored admin mismatch is caught by require_auth on the admin address).
+    // We re-register without admin to simulate a stranger calling directly.
+    let env2 = Env::default();
+    // No mock_all_auths — auth will fail for a stranger.
+    let id2 = env2.register(TycoonCollectibles, ());
+    let c2 = TycoonCollectiblesClient::new(&env2, &id2);
+    let admin2 = Address::generate(&env2);
+    c2.initialize(&admin2);
+    let uri2 = soroban_sdk::String::from_str(&env2, "https://evil.com/");
+    let res = c2.try_set_base_uri(&uri2, &0, &false);
+    assert!(res.is_err(), "non-admin must not set base URI");
+}
+
+/// #2263 — set_base_uri persists the URI and respects the frozen flag.
+#[test]
+fn behavior_set_base_uri_stores_uri_and_freezes() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register(TycoonCollectibles, ());
+    let client = TycoonCollectiblesClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    client.initialize(&admin);
+
+    let uri = soroban_sdk::String::from_str(&env, "https://api.tycoon.com/meta/");
+    client.set_base_uri(&uri, &0, &true);
+
+    // URI is stored.
+    let cfg = client.base_uri_config().unwrap();
+    assert_eq!(cfg.base_uri, uri);
+
+    // Frozen flag is set — subsequent writes must be rejected.
+    assert!(client.is_metadata_frozen());
+    let new_uri = soroban_sdk::String::from_str(&env, "https://other.com/");
+    let res = client.try_set_base_uri(&new_uri, &0, &false);
+    assert!(res.is_err(), "frozen metadata must block URI updates");
+}
+
+/// #2264 — set_token_metadata is admin-only.
+/// Documented: "Set metadata for a specific token (admin only). Creates
+/// marketplace-compliant JSON metadata."
+#[test]
+fn behavior_set_token_metadata_admin_only() {
+    let env = Env::default();
+    // No mock_all_auths — auth check must be exercised.
+    let contract_id = env.register(TycoonCollectibles, ());
+    let client = TycoonCollectiblesClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    client.initialize(&admin);
+
+    let token_id: u128 = 1;
+    let name = soroban_sdk::String::from_str(&env, "Test NFT");
+    let desc = soroban_sdk::String::from_str(&env, "A test collectible");
+    let img = soroban_sdk::String::from_str(&env, "https://img.tycoon.com/1.png");
+    let attrs = soroban_sdk::Vec::new(&env);
+
+    // Calling without any authorization must fail.
+    let res = client.try_set_token_metadata(&token_id, &name, &desc, &img, &None, &None, &attrs);
+    assert!(res.is_err(), "set_token_metadata must require admin auth");
+}
+
+/// #2264 — set_token_metadata stores marketplace-compliant fields.
+#[test]
+fn behavior_set_token_metadata_stores_all_fields() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register(TycoonCollectibles, ());
+    let client = TycoonCollectiblesClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    client.initialize(&admin);
+
+    // Mint a token so it exists.
+    let token_id = client.mint_collectible(&admin, &admin, &1, &1);
+
+    let name = soroban_sdk::String::from_str(&env, "Tycoon Cash Boost #1");
+    let desc = soroban_sdk::String::from_str(&env, "Grants a cash boost in-game");
+    let img = soroban_sdk::String::from_str(&env, "https://img.tycoon.com/1.png");
+    let anim = Some(soroban_sdk::String::from_str(&env, "https://anim.tycoon.com/1.mp4"));
+    let ext = Some(soroban_sdk::String::from_str(&env, "https://tycoon.com/items/1"));
+    let mut attrs = soroban_sdk::Vec::new(&env);
+    attrs.push_back(crate::types::MetadataAttribute {
+        display_type: None,
+        trait_type: soroban_sdk::String::from_str(&env, "Perk"),
+        value: soroban_sdk::String::from_str(&env, "CashTiered"),
+    });
+
+    client.set_token_metadata(&token_id, &name, &desc, &img, &anim, &ext, &attrs);
+
+    let meta = client.token_metadata(&token_id).expect("metadata should be stored");
+    assert_eq!(meta.name, name);
+    assert_eq!(meta.description, desc);
+    assert_eq!(meta.image, img);
+    assert_eq!(meta.animation_url, anim);
+    assert_eq!(meta.external_url, ext);
+    assert_eq!(meta.attributes.len(), 1);
+}
+
+/// #2264 — set_token_metadata rejects writes once metadata is frozen.
+#[test]
+fn behavior_set_token_metadata_blocked_when_frozen() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register(TycoonCollectibles, ());
+    let client = TycoonCollectiblesClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    client.initialize(&admin);
+
+    let token_id = client.mint_collectible(&admin, &admin, &1, &1);
+
+    // Freeze metadata via set_base_uri.
+    let uri = soroban_sdk::String::from_str(&env, "ipfs://Qm");
+    client.set_base_uri(&uri, &1, &true);
+
+    let name = soroban_sdk::String::from_str(&env, "Frozen");
+    let desc = soroban_sdk::String::from_str(&env, "Should not be written");
+    let img = soroban_sdk::String::from_str(&env, "https://img.tycoon.com/x.png");
+    let attrs = soroban_sdk::Vec::new(&env);
+
+    let res = client.try_set_token_metadata(&token_id, &name, &desc, &img, &None, &None, &attrs);
+    assert!(res.is_err(), "frozen metadata must block token metadata writes");
+}
