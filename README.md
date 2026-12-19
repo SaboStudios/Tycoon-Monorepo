@@ -107,3 +107,6 @@ Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 <!-- handsoff-issue-2282 -->
 - #2282: Hold setup_contract in contract/contracts/tycoon-main-game/src/test.rs to its documented behavior
+
+<!-- handsoff-issue-2286 -->
+- #2286: Hold migrate in contract/contracts/tycoon-main-game/src/lib.rs to its documented behavior
