@@ -79,6 +79,31 @@ fn sim_01_new_player_receives_admin_boost() {
     assert_eq!(client.calculate_total_boost(&player), 12000);
 }
 
+/// Regression guard: the new player actually receives the admin-granted boost
+/// and calculate_total_boost reflects it.
+#[test]
+fn sim_01_new_player_receives_admin_boost_holds_documented_behavior() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (client, _) = setup(&env);
+    let player = Address::generate(&env);
+
+    // New player starts at base total.
+    assert_eq!(client.calculate_total_boost(&player), 10000);
+
+    // Admin grants a +20% additive boost.
+    client.admin_grant_boost(&player, &nb(1, BoostType::Additive, 2000));
+
+    // The boost is recorded on the player.
+    let active = client.get_active_boosts(&player);
+    assert_eq!(active.len(), 1);
+    assert_eq!(active.get(0).unwrap().id, 1);
+    assert_eq!(active.get(0).unwrap().value, 2000);
+
+    // calculate_total_boost reflects the granted boost.
+    assert_eq!(client.calculate_total_boost(&player), 12000);
+}
+
 // ── SIM-02 ────────────────────────────────────────────────────────────────────
 
 /// Boost expires mid-session; total falls back to base at next ledger.
@@ -114,6 +139,31 @@ fn sim_03_admin_revokes_boost_mid_session() {
 
     client.admin_revoke_boost(&player, &1u128);
     assert_eq!(client.calculate_total_boost(&player), 10000);
+}
+
+/// Regression guard: admin revoking a boost mid-session immediately drops the
+/// total back to base and removes the boost from the player's active set.
+#[test]
+fn sim_03_admin_revokes_boost_mid_session_holds_documented_behavior() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (client, _) = setup(&env);
+    let player = Address::generate(&env);
+
+    // Player starts at base total.
+    assert_eq!(client.calculate_total_boost(&player), 10000);
+
+    // Admin grants a 1.5x multiplicative boost mid-session.
+    client.admin_grant_boost(&player, &nb(1, BoostType::Multiplicative, 15000));
+    assert_eq!(client.calculate_total_boost(&player), 15000);
+    assert_eq!(client.get_active_boosts(&player).len(), 1);
+
+    // Admin revokes the boost mid-session.
+    client.admin_revoke_boost(&player, &1u128);
+
+    // Total falls back to base immediately, with no boost left active.
+    assert_eq!(client.calculate_total_boost(&player), 10000);
+    assert_eq!(client.get_active_boosts(&player).len(), 0);
 }
 
 // ── SIM-04 ────────────────────────────────────────────────────────────────────
