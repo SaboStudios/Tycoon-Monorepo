@@ -193,10 +193,12 @@ mod tests {
 
         // Active at ledger 150
         set_ledger(&f.env, 150);
+        assert_eq!(f.boost_system.get_active_boosts(&f.player_b).len(), 1);
         assert_eq!(f.boost_system.calculate_total_boost(&f.player_b), 15000);
 
         // Expired at ledger 200
         set_ledger(&f.env, 200);
+        assert_eq!(f.boost_system.get_active_boosts(&f.player_b).len(), 0);
         assert_eq!(f.boost_system.calculate_total_boost(&f.player_b), 10000);
     }
 
