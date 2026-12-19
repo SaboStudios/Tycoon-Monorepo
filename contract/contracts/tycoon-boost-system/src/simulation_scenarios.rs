@@ -79,26 +79,28 @@ fn sim_01_new_player_receives_admin_boost() {
     assert_eq!(client.calculate_total_boost(&player), 12000);
 }
 
-/// Holds SIM-01 to its documented behavior: a new player starts at base, an
-/// admin-granted boost is recorded as active, and calculate_total_boost reflects it.
-#[test]
-fn sim_01_holds_documented_behavior() {
+    // New player starts at base with no active boosts.
+    assert_eq!(client.calculate_total_boost(&player), 10000);
+    assert_eq!(client.get_active_boosts(&player).len(), 0);
     let env = Env::default();
     env.mock_all_auths();
     let (client, _) = setup(&env);
     let player = Address::generate(&env);
 
-    // New player starts at base with no active boosts.
+    // New player starts at base total with no active boosts.
     assert_eq!(client.calculate_total_boost(&player), 10000);
     assert_eq!(client.get_active_boosts(&player).len(), 0);
 
     // Admin grants a +20% additive boost.
     client.admin_grant_boost(&player, &nb(1, BoostType::Additive, 2000));
 
-    // The boost is recorded and calculate_total_boost reflects it.
+    // The boost is recorded on the player.
     let active = client.get_active_boosts(&player);
     assert_eq!(active.len(), 1);
     assert_eq!(active.get(0).unwrap().id, 1);
+    assert_eq!(active.get(0).unwrap().value, 2000);
+
+    // calculate_total_boost reflects the granted boost.
     assert_eq!(client.calculate_total_boost(&player), 12000);
 
     // The scenario function itself must also hold the documented behavior.
@@ -142,10 +144,10 @@ fn sim_03_admin_revokes_boost_mid_session() {
     assert_eq!(client.calculate_total_boost(&player), 10000);
 }
 
-/// Holds SIM-03 to its documented behavior: an admin-granted boost raises the
-/// total, and revoking it mid-session immediately falls back to base.
+/// Regression guard: admin revoking a boost mid-session immediately drops the
+/// total back to base and removes the boost from the player's active set.
 #[test]
-fn sim_03_holds_documented_behavior() {
+fn sim_03_admin_revokes_boost_mid_session_holds_documented_behavior() {
     let env = Env::default();
     env.mock_all_auths();
     let (client, _) = setup(&env);
@@ -254,4 +256,59 @@ fn sim_07_end_of_season_clear_all_players() {
         Address::generate(&env),
     ];
 
-    for (i, p) in players.iter().e
+    for (i, p) in players.iter().enumerate() {
+        client.admin_grant_boost(p, &nb(1, BoostType::Additive, (i as u32 + 1) * 1000));
+    }
+
+    // Verify all have boosts
+    for p in &players {
+        assert!(client.calculate_total_boost(p) > 10000);
+    }
+
+    // End-of-season clear
+    for p in &players {
+        client.clear_boosts(p);
+    }
+
+    // All back to base
+    for p in &players {
+        assert_eq!(client.calculate_total_boost(p), 10000);
+    }
+}
+
+/// Focused regression test for SIM-07: after the admin clears all boosts,
+/// every player's boosts are cleared and all players return to base.
+#[test]
+fn sim_07_end_of_season_clear_all_players_contract() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (client, _) = setup(&env);
+
+    let players = [
+        Address::generate(&env),
+        Address::generate(&env),
+        Address::generate(&env),
+    ];
+
+    for (i, p) in players.iter().enumerate() {
+        client.admin_grant_boost(p, &nb(1, BoostType::Additive, (i as u32 + 1) * 1000));
+        client.admin_grant_boost(p, &nb(2, BoostType::Multiplicative, 15000));
+    }
+
+    // Every player has active boosts and a total above base before the clear.
+    for p in &players {
+        assert!(!client.get_active_boosts(p).is_empty());
+        assert!(client.calculate_total_boost(p) > 10000);
+    }
+
+    // End-of-season clear: admin clears all boosts for every player.
+    for p in &players {
+        client.clear_boosts(p);
+    }
+
+    // Every player's boosts are cleared and all return to base.
+    for p in &players {
+        assert!(client.get_active_boosts(p).is_empty());
+        assert_eq!(client.calculate_total_boost(p), 10000);
+    }
+}
