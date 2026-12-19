@@ -77,6 +77,29 @@ mod tests {
         })
     }
 
+    /// setup_main_game_env deploys the main-game contract along with a mock USDC token
+    /// and returns (main_game_id, client, admin, usdc_id).
+    #[test]
+    fn setup_main_game_env_deploys_main_game_and_mock_usdc() {
+        let env = Env::default();
+        env.mock_all_auths();
+
+        let (main_game_id, client, admin, usdc_id) = setup_main_game_env(&env);
+
+        // Returns distinct deployed contract addresses.
+        assert_ne!(main_game_id, usdc_id);
+
+        // Mock USDC token is deployed and usable.
+        let token_client = TokenClient::new(&env, &usdc_id);
+        let contract_balance = token_client.balance(&main_game_id);
+        assert_eq!(contract_balance, (STAKE_AMOUNT as i128) * 10);
+
+        // Main game contract is deployed/initialized and bound to the returned client/admin.
+        // pause is admin-gated; succeeding proves the contract recognizes the returned admin.
+        client.pause(&admin, &Symbol::new(&env, "test"), &100);
+        assert!(client.is_paused());
+    }
+
     #[test]
     fn leave_pending_game_refunds_stake() {
         let env = Env::default();
