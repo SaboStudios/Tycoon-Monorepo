@@ -2,33 +2,60 @@
 //!
 //! This contract manages boost tokens, multipliers, and boost calculations
 //! for the Tycoon game ecosystem.
+//!
+//! Multipliers are expressed in basis points: `10000` is 1.0x.
+//! - `Multiplicative` boosts are applied in sequence to the base total.
+//! - `Additive` boosts are summed and applied as a single factor after the
+//!   multiplicative chain.
+//! - A boost with `expires_at_ledger == 0` never expires. Otherwise it is
+//!   active while `ledger.sequence() < expires_at_ledger`.
 
 #![no_std]
 
-use soroban_sdk::{contract, contractimpl, contracttype, Address, Env, String, Vec};
+use soroban_sdk::{contract, contractimpl, contracttype, Address, Env, Vec};
 
+#[cfg(test)]
 mod simulation_scenarios;
 
 #[cfg(test)]
 mod test;
 
+/// Base multiplier in basis points (1.0x).
+pub const BASE_BPS: u32 = 10_000;
+
+/// Maximum number of simultaneously active boosts per player.
+pub const MAX_BOOSTS_PER_PLAYER: u32 = 10;
+
+/// Persistent and instance entries are extended to this many ledgers once
+/// their remaining lifetime drops below `TTL_THRESHOLD`.
+const TTL_THRESHOLD: u32 = 1_000;
+const TTL_EXTEND_TO: u32 = 10_000;
+
 #[contracttype]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Boost {
-    pub id: u64,
-    pub owner: Address,
-    pub boost_type: u32,
-    pub multiplier: u32,
-    pub duration: u64,
-    pub active: bool,
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BoostType {
+    Additive,
+    Multiplicative,
 }
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BoostConfig {
-    pub admin: Address,
-    pub max_multiplier: u32,
-    pub min_multiplier: u32,
+pub struct Boost {
+    pub id: u128,
+    pub boost_type: BoostType,
+    /// Basis points: for `Additive`, 2000 means +20%; for `Multiplicative`,
+    /// 15000 means 1.5x.
+    pub value: u32,
+    /// Reserved for ordering; not used by `calculate_total_boost`.
+    pub priority: u32,
+    /// `0` means the boost never expires.
+    pub expires_at_ledger: u32,
+}
+
+#[contracttype]
+pub enum DataKey {
+    Admin,
+    Boosts(Address),
 }
 
 #[contract]
@@ -36,157 +63,149 @@ pub struct TycoonBoostSystem;
 
 #[contractimpl]
 impl TycoonBoostSystem {
-    /// Initialize the boost system with an admin address and multiplier bounds.
-    pub fn initialize(env: Env, admin: Address, min_multiplier: u32, max_multiplier: u32) {
+    /// Set the admin. Can only be called once.
+    pub fn initialize(env: Env, admin: Address) {
+        if env.storage().instance().has(&DataKey::Admin) {
+            panic!("AlreadyInitialized");
+        }
         admin.require_auth();
-        let config = BoostConfig {
-            admin,
-            max_multiplier,
-            min_multiplier,
-        };
-        env.storage().instance().set(&String::from_str(&env, "config"), &config);
+        env.storage().instance().set(&DataKey::Admin, &admin);
+        env.storage()
+            .instance()
+            .extend_ttl(TTL_THRESHOLD, TTL_EXTEND_TO);
     }
 
-    /// Grant an admin boost to a player.
-    pub fn grant_admin_boost(
-        env: Env,
-        admin: Address,
-        player: Address,
-        boost_type: u32,
-        multiplier: u32,
-        duration: u64,
-    ) -> u64 {
-        admin.require_auth();
-        let config: BoostConfig = env
-            .storage()
-            .instance()
-            .get(&String::from_str(&env, "config"))
-            .expect("not initialized");
-        assert!(admin == config.admin, "only admin can grant boosts");
-        assert!(
-            multiplier >= config.min_multiplier && multiplier <= config.max_multiplier,
-            "multiplier out of bounds"
-        );
-
-        let next_id: u64 = env
-            .storage()
-            .instance()
-            .get(&String::from_str(&env, "next_id"))
-            .unwrap_or(1);
-
-        let boost = Boost {
-            id: next_id,
-            owner: player.clone(),
-            boost_type,
-            multiplier,
-            duration,
-            active: true,
-        };
-
-        env.storage()
-            .persistent()
-            .set(&(String::from_str(&env, "boost"), next_id), &boost);
-
-        let mut player_boosts: Vec<u64> = env
-            .storage()
-            .persistent()
-            .get(&(String::from_str(&env, "player_boosts"), player.clone()))
-            .unwrap_or(Vec::new(&env));
-        player_boosts.push_back(next_id);
-        env.storage()
-            .persistent()
-            .set(&(String::from_str(&env, "player_boosts"), player), &player_boosts);
-
-        env.storage()
-            .instance()
-            .set(&String::from_str(&env, "next_id"), &(next_id + 1));
-
-        next_id
+    /// Return the admin address.
+    pub fn admin(env: Env) -> Address {
+        Self::load_admin(&env)
     }
 
-    /// Calculate the total boost multiplier for a player.
+    /// Grant a boost to a player. Admin only.
+    ///
+    /// Panics with `DuplicateId` if an active boost with the same id exists,
+    /// and with `CapExceeded` if the player already has
+    /// `MAX_BOOSTS_PER_PLAYER` active boosts.
+    pub fn admin_grant_boost(env: Env, player: Address, boost: Boost) {
+        Self::load_admin(&env).require_auth();
+        Self::insert_boost(&env, &player, boost);
+    }
+
+    /// Add a boost for the calling player. Requires the player's auth.
+    pub fn add_boost(env: Env, player: Address, boost: Boost) {
+        player.require_auth();
+        Self::insert_boost(&env, &player, boost);
+    }
+
+    /// Revoke one boost from a player. Admin only.
+    /// Revoking an id the player does not hold is a no-op.
+    pub fn admin_revoke_boost(env: Env, player: Address, boost_id: u128) {
+        Self::load_admin(&env).require_auth();
+        let boosts = Self::load_boosts(&env, &player);
+        let mut kept: Vec<Boost> = Vec::new(&env);
+        let mut removed = false;
+        for boost in boosts.iter() {
+            if boost.id == boost_id {
+                removed = true;
+            } else {
+                kept.push_back(boost);
+            }
+        }
+        if removed {
+            Self::store_boosts(&env, &player, &kept);
+        }
+    }
+
+    /// Remove all boosts for a player. Admin only (end-of-season reset).
+    pub fn clear_boosts(env: Env, player: Address) {
+        Self::load_admin(&env).require_auth();
+        env.storage()
+            .persistent()
+            .remove(&DataKey::Boosts(player));
+    }
+
+    /// Return the player's boosts that are currently active.
+    pub fn get_active_boosts(env: Env, player: Address) -> Vec<Boost> {
+        let boosts = Self::load_boosts(&env, &player);
+        Self::filter_active(&env, &boosts)
+    }
+
+    /// Total multiplier for a player in basis points (10000 = 1.0x).
+    ///
+    /// Formula: `10000 * product(multiplicative) * (10000 + sum(additive)) / 10000^2`,
+    /// computed with per-step integer division.
     pub fn calculate_total_boost(env: Env, player: Address) -> u32 {
-        let player_boosts: Vec<u64> = env
-            .storage()
-            .persistent()
-            .get(&(String::from_str(&env, "player_boosts"), player))
-            .unwrap_or(Vec::new(&env));
+        let boosts = Self::get_active_boosts(env.clone(), player);
+        let base = BASE_BPS as u128;
 
-        let mut total: u32 = 1;
-        for id in player_boosts.iter() {
-            if let Some(boost) = env
-                .storage()
-                .persistent()
-                .get::<_, Boost>(&(String::from_str(&env, "boost"), id))
-            {
-                if boost.active {
-                    total = total.saturating_mul(boost.multiplier);
+        let mut multiplicative: u128 = base;
+        let mut additive_sum: u128 = 0;
+        for boost in boosts.iter() {
+            match boost.boost_type {
+                BoostType::Multiplicative => {
+                    multiplicative = multiplicative * (boost.value as u128) / base;
+                }
+                BoostType::Additive => {
+                    additive_sum += boost.value as u128;
                 }
             }
         }
-        total
-    }
 
-    /// Get a boost by id.
-    pub fn get_boost(env: Env, id: u64) -> Option<Boost> {
-        env.storage()
-            .persistent()
-            .get(&(String::from_str(&env, "boost"), id))
+        let total = multiplicative * (base + additive_sum) / base;
+        u32::try_from(total).expect("Overflow")
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use soroban_sdk::testutils::Address as _;
-
-    #[test]
-    fn test_sim_01_new_player_receives_admin_boost() {
-        let env = Env::default();
-        env.mock_all_auths();
-
-        let contract_id = env.register_contract(None, TycoonBoostSystem);
-        let client = TycoonBoostSystemClient::new(&env, &contract_id);
-
-        let admin = Address::generate(&env);
-        let player = Address::generate(&env);
-
-        client.initialize(&admin, &1, &10);
-
-        let boost_id = client.grant_admin_boost(&admin, &player, &1, &3, &100);
-        assert_eq!(boost_id, 1);
-
-        let boost = client.get_boost(&boost_id).expect("boost should exist");
-        assert_eq!(boost.owner, player);
-        assert_eq!(boost.multiplier, 3);
-        assert!(boost.active);
-
-        let total = client.calculate_total_boost(&player);
-        assert_eq!(total, 3);
+impl TycoonBoostSystem {
+    fn load_admin(env: &Env) -> Address {
+        env.storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .expect("NotInitialized")
     }
 
-    #[test]
-    fn test_sim_01_new_player_receives_admin_boost_scenario() {
-        let env = Env::default();
-        env.mock_all_auths();
+    fn load_boosts(env: &Env, player: &Address) -> Vec<Boost> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::Boosts(player.clone()))
+            .unwrap_or(Vec::new(env))
+    }
 
-        let contract_id = env.register_contract(None, TycoonBoostSystem);
-        let client = TycoonBoostSystemClient::new(&env, &contract_id);
+    fn store_boosts(env: &Env, player: &Address, boosts: &Vec<Boost>) {
+        let key = DataKey::Boosts(player.clone());
+        env.storage().persistent().set(&key, boosts);
+        env.storage()
+            .persistent()
+            .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
 
-        let admin = Address::generate(&env);
-        let player = Address::generate(&env);
+    fn is_active(env: &Env, boost: &Boost) -> bool {
+        boost.expires_at_ledger == 0 || env.ledger().sequence() < boost.expires_at_ledger
+    }
 
-        client.initialize(&admin, &1, &10);
+    fn filter_active(env: &Env, boosts: &Vec<Boost>) -> Vec<Boost> {
+        let mut active: Vec<Boost> = Vec::new(env);
+        for boost in boosts.iter() {
+            if Self::is_active(env, &boost) {
+                active.push_back(boost);
+            }
+        }
+        active
+    }
 
-        let boost_id = client.grant_admin_boost(&admin, &player, &1, &2, &50);
-        assert_eq!(boost_id, 1);
+    /// Prune expired boosts, enforce id uniqueness and the cap, then store.
+    fn insert_boost(env: &Env, player: &Address, boost: Boost) {
+        let mut active = Self::filter_active(env, &Self::load_boosts(env, player));
 
-        let boost = client.get_boost(&boost_id).expect("boost should exist");
-        assert_eq!(boost.owner, player);
-        assert_eq!(boost.multiplier, 2);
-        assert!(boost.active);
+        for existing in active.iter() {
+            if existing.id == boost.id {
+                panic!("DuplicateId");
+            }
+        }
+        if active.len() >= MAX_BOOSTS_PER_PLAYER {
+            panic!("CapExceeded");
+        }
 
-        let total = client.calculate_total_boost(&player);
-        assert_eq!(total, 2);
+        active.push_back(boost);
+        Self::store_boosts(env, player, &active);
     }
 }
