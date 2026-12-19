@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { GameSocketClient } from "./gameSocketClient";
+import { createIdempotencyKey, GameSocketClient } from "./gameSocketClient";
 
 /**
  * Minimal stub of the underlying socket transport. Exposes the surface the
@@ -110,5 +110,38 @@ describe("GameSocketClient", () => {
     const secondDelay = client.getBackoffDelay();
 
     expect(secondDelay).toBeGreaterThan(firstDelay);
+  });
+
+  it("uses crypto.randomUUID when available for idempotency keys", () => {
+    const randomUUID = vi.fn(() => "uuid-from-crypto");
+    const originalCrypto = globalThis.crypto;
+    vi.stubGlobal("crypto", { ...originalCrypto, randomUUID });
+
+    try {
+      const key = createIdempotencyKey();
+
+      expect(randomUUID).toHaveBeenCalledTimes(1);
+      expect(key).toBe("uuid-from-crypto");
+    } finally {
+      vi.stubGlobal("crypto", originalCrypto);
+    }
+  });
+
+  it("falls back to a time+random composite when crypto.randomUUID is unavailable", () => {
+    const originalCrypto = globalThis.crypto;
+    vi.stubGlobal("crypto", { ...originalCrypto, randomUUID: undefined });
+
+    try {
+      const first = createIdempotencyKey();
+      const second = createIdempotencyKey();
+
+      expect(typeof first).toBe("string");
+      expect(first.length).toBeGreaterThan(0);
+      expect(first.startsWith("idem-")).toBe(true);
+      expect(second.startsWith("idem-")).toBe(true);
+      expect(first).not.toBe(second);
+    } finally {
+      vi.stubGlobal("crypto", originalCrypto);
+    }
   });
 });
