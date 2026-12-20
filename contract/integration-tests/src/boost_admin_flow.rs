@@ -163,7 +163,6 @@ mod tests {
         assert_eq!(f.boost_system.get_active_boosts(&f.player_c).len(), 1);
         assert_eq!(f.boost_system.calculate_total_boost(&f.player_c), 12000);
     }
-    }
 
     /// Admin-granted boost is included in `calculate_total_boost`.
     #[test]
