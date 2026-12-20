@@ -399,6 +399,8 @@ impl TycoonRewardSystem {
         let balance = token_client.balance(&contract_address);
 
         if balance < amount as i128 {
+
+        if token_client.balance(&contract_address) < amount as i128 {
             panic!("Insufficient contract balance");
         }
 
@@ -407,6 +409,7 @@ impl TycoonRewardSystem {
         #[allow(deprecated)]
         e.events()
             .publish((symbol_short!("Withdraw"), token.clone(), to), amount);
+            .publish((Symbol::new(&e, "FundsWithdrawn"), token.clone(), to), amount);
     }
 
     pub fn get_balance(e: Env, owner: Address, token_id: u128) -> u64 {
@@ -431,6 +434,11 @@ impl TycoonRewardSystem {
             .get(&DataKey::Paused)
             .unwrap_or(false);
         if paused {
+        if e.storage()
+            .persistent()
+            .get::<DataKey, bool>(&DataKey::Paused)
+            .unwrap_or(false)
+        {
             panic!("Contract is paused");
         }
 
@@ -463,6 +471,8 @@ impl TycoonRewardSystem {
             e.storage()
                 .persistent()
                 .set(&count_key, &(current_count + 1));
+            let count: u32 = e.storage().persistent().get(&count_key).unwrap_or(0);
+            e.storage().persistent().set(&count_key, &(count + 1));
         }
 
         #[allow(deprecated)]
@@ -499,6 +509,22 @@ impl TycoonRewardSystem {
                     e.storage().persistent().set(&count_key, &updated_count);
                 }
             }
+
+        if new_balance == 0 {
+            e.storage().persistent().remove(&key);
+
+            let count_key = DataKey::OwnedTokenCount(from.clone());
+            let count: u32 = e.storage().persistent().get(&count_key).unwrap_or(0);
+            if count > 0 {
+                let updated = count - 1;
+                if updated == 0 {
+                    e.storage().persistent().remove(&count_key);
+                } else {
+                    e.storage().persistent().set(&count_key, &updated);
+                }
+            }
+        } else {
+            e.storage().persistent().set(&key, &new_balance);
         }
 
         #[allow(deprecated)]
@@ -509,11 +535,17 @@ impl TycoonRewardSystem {
     fn balance_of(e: &Env, owner: Address, token_id: u128) -> u64 {
         let key = DataKey::Balance(owner, token_id);
         e.storage().persistent().get(&key).unwrap_or(0)
+        e.storage()
+            .persistent()
+            .get(&DataKey::Balance(owner, token_id))
+            .unwrap_or(0)
     }
 }
 
 #[contractimpl]
 impl TycoonRewardSystem {
+    /// Mint a voucher directly via test helper (bypasses admin check, token_id explicit).
+    /// This is a test-only entrypoint; it should never be called in production.
     pub fn test_mint(e: Env, to: Address, token_id: u128, amount: u64) {
         Self::_mint(&e, to, token_id, amount);
     }

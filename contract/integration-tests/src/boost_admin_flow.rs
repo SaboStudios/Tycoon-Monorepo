@@ -72,6 +72,11 @@ mod tests {
     fn fixture_boost_system_is_initialized() {
         let f = Fixture::new();
         assert_eq!(f.boost_system.admin(), f.admin);
+
+        // Admin from fixture can perform an admin action, confirming initialization.
+        f.boost_system
+            .admin_grant_boost(&f.player_a, &nb(1, BoostType::Additive, 1000, 0));
+        assert_eq!(f.boost_system.get_active_boosts(&f.player_a).len(), 1);
     }
 
     // ── admin_grant_boost ─────────────────────────────────────────────────────
@@ -158,12 +163,14 @@ mod tests {
         assert_eq!(f.boost_system.get_active_boosts(&f.player_c).len(), 1);
         assert_eq!(f.boost_system.calculate_total_boost(&f.player_c), 12000);
     }
-    }
 
     /// Admin-granted boost is included in `calculate_total_boost`.
     #[test]
     fn admin_grant_affects_total_boost_calculation() {
         let f = Fixture::new();
+        // Baseline: no boosts applied.
+        assert_eq!(f.boost_system.calculate_total_boost(&f.player_a), 10000);
+
         // +50% additive
         f.boost_system
             .admin_grant_boost(&f.player_a, &nb(1, BoostType::Additive, 5000, 0));
@@ -185,10 +192,12 @@ mod tests {
 
         // Active at ledger 150
         set_ledger(&f.env, 150);
+        assert_eq!(f.boost_system.get_active_boosts(&f.player_b).len(), 1);
         assert_eq!(f.boost_system.calculate_total_boost(&f.player_b), 15000);
 
         // Expired at ledger 200
         set_ledger(&f.env, 200);
+        assert_eq!(f.boost_system.get_active_boosts(&f.player_b).len(), 0);
         assert_eq!(f.boost_system.calculate_total_boost(&f.player_b), 10000);
     }
 
