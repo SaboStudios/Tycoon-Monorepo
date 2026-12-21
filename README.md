@@ -95,3 +95,24 @@ Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 <!-- handsoff-issue-2210 -->
 - #2210: Hold set_fee_config in contract/contracts/tycoon-collectibles/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-2271 -->
+- #2271: Hold set_backend_minter in contract/contracts/tycoon-reward-system/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-2272 -->
+- #2272: Hold clear_backend_minter in contract/contracts/tycoon-reward-system/src/lib.rs to its documented behavior
+
+<!-- handsoff-issue-2276 -->
+- #2276: Hold only_admin_can_add_boost in contract/contracts/tycoon-boost-system/src/security_review_tests.rs to its documented behavior
+
+<!-- handsoff-issue-2277 -->
+- #2277: Hold only_admin_can_clear_boosts in contract/contracts/tycoon-boost-system/src/security_review_tests.rs to its documented behavior
+
+<!-- handsoff-issue-2278 -->
+- #2278: Hold only_admin_can_grant_boost in contract/contracts/tycoon-boost-system/src/security_review_tests.rs to its documented behavior
+
+<!-- handsoff-issue-2282 -->
+- #2282: Hold setup_contract in contract/contracts/tycoon-main-game/src/test.rs to its documented behavior
+
+<!-- handsoff-issue-2286 -->
+- #2286: Hold migrate in contract/contracts/tycoon-main-game/src/lib.rs to its documented behavior

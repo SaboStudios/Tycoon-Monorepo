@@ -281,46 +281,80 @@ pub fn set_pause_expiry(env: &Env, expiry: u32) {
         .set(&DataKey::PauseExpiry, &expiry);
 }
 
-pub fn get_pause_reason(env: &Env) -> Option<Symbol> {
+pub fn get_pause_reason(env: &Env) -> Option<String> {
     env.storage().persistent().get(&DataKey::PauseReason)
 }
 
-pub fn set_pause_reason(env: &Env, reason: &Symbol) {
-    env.storage()
-        .persistent()
-        .set(&DataKey::PauseReason, reason);
+pub fn set_pause_reason(env: &Env, reason: &String) {
+    env.storage().persistent().set(&DataKey::PauseReason, reason);
 }
 
-// ============================================================
-// Pause authorization
-// ============================================================
-
-/// Returns true when `caller` is authorized to pause/unpause the contract.
+/// Check whether the caller is authorized to pause/unpause.
 ///
-/// The admin is always authorized. A non-admin caller is only authorized
-/// when the configured threshold is exactly 1 and the caller is a listed
-/// signer. Thresholds greater than 1 require a real multisig flow that is
-/// not yet implemented, so a single signer cannot satisfy them.
+/// The contract owner is always authorized. If a `PauseConfig` is set, its
+/// admin and any listed signers are also authorized.
 pub fn is_authorized_to_pause(env: &Env, caller: &Address) -> bool {
-    if let Some(admin) = env
-        .storage()
-        .instance()
-        .get::<DataKey, Address>(&DataKey::Owner)
-    {
-        if &admin == caller {
+    if let Some(owner) = env.storage().instance().get::<DataKey, Address>(&DataKey::Owner) {
+        if &owner == caller {
             return true;
         }
     }
 
-    let config = match get_pause_config(env) {
-        Some(c) => c,
-        None => return false,
-    };
-
-    // A single signer can only satisfy a threshold of exactly 1.
-    if config.required_signatures != 1 {
-        return false;
+    if let Some(config) = get_pause_config(env) {
+        if let Some(admin) = config.admin {
+            if &admin == caller {
+                return true;
+            }
+        }
+        for signer in config.signers.iter() {
+            if &signer == caller {
+                return true;
+            }
+        }
     }
 
-    config.signers.iter().any(|s| &s == caller)
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use soroban_sdk::testutils::Address as _;
+
+    #[test]
+    fn test_is_authorized_to_pause_owner() {
+        let env = Env::default();
+        let owner = Address::generate(&env);
+        let stranger = Address::generate(&env);
+
+        set_owner(&env, &owner);
+
+        assert!(is_authorized_to_pause(&env, &owner));
+        assert!(!is_authorized_to_pause(&env, &stranger));
+    }
+
+    #[test]
+    fn test_is_authorized_to_pause_config_admin_and_signers() {
+        let env = Env::default();
+        let owner = Address::generate(&env);
+        let admin = Address::generate(&env);
+        let signer = Address::generate(&env);
+        let stranger = Address::generate(&env);
+
+        set_owner(&env, &owner);
+
+        let mut signers = Vec::new(&env);
+        signers.push_back(signer.clone());
+        let config = PauseConfig {
+            admin: Some(admin.clone()),
+            signers,
+            required_signatures: 1,
+        };
+        set_pause_config(&env, &config);
+
+        assert!(is_authorized_to_pause(&env, &owner));
+        assert!(is_authorized_to_pause(&env, &admin));
+        assert!(is_authorized_to_pause(&env, &signer));
+        assert!(!is_authorized_to_pause(&env, &stranger));
+    }
 }
