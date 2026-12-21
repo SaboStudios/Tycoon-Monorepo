@@ -396,6 +396,9 @@ impl TycoonRewardSystem {
 
         let token_client = soroban_sdk::token::Client::new(&e, &token);
         let contract_address = e.current_contract_address();
+        let balance = token_client.balance(&contract_address);
+
+        if balance < amount as i128 {
 
         if token_client.balance(&contract_address) < amount as i128 {
             panic!("Insufficient contract balance");
@@ -405,6 +408,7 @@ impl TycoonRewardSystem {
 
         #[allow(deprecated)]
         e.events()
+            .publish((symbol_short!("Withdraw"), token.clone(), to), amount);
             .publish((Symbol::new(&e, "FundsWithdrawn"), token.clone(), to), amount);
     }
 
@@ -424,6 +428,12 @@ impl TycoonRewardSystem {
     pub fn transfer(e: Env, from: Address, to: Address, token_id: u128, amount: u64) {
         from.require_auth();
 
+        let paused: bool = e
+            .storage()
+            .persistent()
+            .get(&DataKey::Paused)
+            .unwrap_or(false);
+        if paused {
         if e.storage()
             .persistent()
             .get::<DataKey, bool>(&DataKey::Paused)
@@ -457,6 +467,10 @@ impl TycoonRewardSystem {
 
         if current_balance == 0 {
             let count_key = DataKey::OwnedTokenCount(to.clone());
+            let current_count: u32 = e.storage().persistent().get(&count_key).unwrap_or(0);
+            e.storage()
+                .persistent()
+                .set(&count_key, &(current_count + 1));
             let count: u32 = e.storage().persistent().get(&count_key).unwrap_or(0);
             e.storage().persistent().set(&count_key, &(count + 1));
         }
@@ -478,6 +492,23 @@ impl TycoonRewardSystem {
         }
 
         let new_balance = current_balance - amount;
+        if new_balance == 0 {
+            e.storage().persistent().remove(&key);
+        } else {
+            e.storage().persistent().set(&key, &new_balance);
+        }
+
+        if current_balance > 0 && new_balance == 0 {
+            let count_key = DataKey::OwnedTokenCount(from.clone());
+            let current_count: u32 = e.storage().persistent().get(&count_key).unwrap_or(0);
+            if current_count > 0 {
+                let updated_count = current_count - 1;
+                if updated_count == 0 {
+                    e.storage().persistent().remove(&count_key);
+                } else {
+                    e.storage().persistent().set(&count_key, &updated_count);
+                }
+            }
 
         if new_balance == 0 {
             e.storage().persistent().remove(&key);
@@ -502,6 +533,8 @@ impl TycoonRewardSystem {
     }
 
     fn balance_of(e: &Env, owner: Address, token_id: u128) -> u64 {
+        let key = DataKey::Balance(owner, token_id);
+        e.storage().persistent().get(&key).unwrap_or(0)
         e.storage()
             .persistent()
             .get(&DataKey::Balance(owner, token_id))
